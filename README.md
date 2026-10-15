@@ -1,6 +1,6 @@
 # NovelNest
 
-A quiet, mobile-first PDF novel reader. Upload one text-based novel, tap any word to see its definition beside the text, and save discoveries in a personal vocabulary notebook. PDF files, progress, custom meanings, and vocabulary stay in the browser. There is no application backend, sign-in, analytics, dictionary API, or paid service.
+A quiet, mobile-first PDF novel reader. Upload one text-based novel, tap any word to see its definition beside the text, and save discoveries in a personal vocabulary notebook. PDF files, progress, custom meanings, and vocabulary stay in the browser. Lookup order is **local dictionaries → cached online meanings → Free Dictionary API → Gemini**, with online fallbacks used only for missing words while connected. Only the selected word is sent; PDFs and sentences are never transmitted. Online access and the Gemini fallback have separate switches in Settings.
 
 ## Run it
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Development prepares the local PDF.js worker and resources automatically. The dictionary assets are already included in the repository; no API key or dictionary download command is required to run the project.
+Open [localhost:3000](http://localhost:3000). Development prepares the local PDF.js worker and resources automatically. The dictionary assets are already included; no API key or dictionary download command is required for offline reading. `npm run dev` previews the frontend; use the production preview below to run the Gemini endpoint locally.
 
 To test the actual offline PWA, use a production build:
 
@@ -20,14 +20,16 @@ npm run build
 npm start
 ```
 
-`out/` is the complete static website. `next start` is intentionally not used because this project uses Next.js static export. Serve the output over HTTPS in production; service workers also work on `localhost` for local testing. Opening `index.html` with a `file://` URL will not work.
+`out/` is the static frontend. `dist/` packages it with a small server Worker for the Gemini endpoint. `npm start` runs both using a local Node preview server. `next start` is intentionally not used. Serve over HTTPS in production; service workers also work on `localhost`. Opening `index.html` with a `file://` URL will not work.
+
+Gemini is optional. For a full local preview, copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` there. Hosted credentials are configured as Sites runtime secrets, never in browser code, source files, or the deployment manifest. The hosted Site remains private; its access policy protects the shared Gemini key. Any future public deployment needs equivalent authentication and a distributed quota. The Worker also has a best-effort limit of 12 AI requests per minute per identity/IP per isolate; provider quotas still apply.
 
 ## Use it
 
-1. Open NovelNest with an internet connection. Wait for **Ready for offline**. The app shell and 85,948 dictionary entries download separately; a progress indicator shows the dictionary installation.
+1. Open NovelNest with an internet connection. Wait for **Ready for offline**. The app shell and 199,817 dictionary entries download separately; a progress indicator shows the dictionary installation. An older installed dictionary upgrades without removing your novel, bookmark, vocabulary, or custom meanings.
 2. Choose a PDF, or try the included three-page opening excerpt from Jane Austen’s *Pride and Prejudice*. The sample is an actual PDF, processed through the same import path.
 3. Tap a word in the reader. Its English meaning appears above the word where space permits; the card moves below when needed and stays inside the screen. Tap outside or press Escape to dismiss it. A typed lookup is available for keyboard users.
-4. Save a word, or add your own English/Roman Urdu meaning and note. Custom entries override dictionary entries for that word. A few original Roman Urdu examples are included; there is no full offline Urdu translation dataset.
+4. Save a word, or add your own English/Roman Urdu meaning and note. Custom entries override dictionary entries. Roman Urdu comes from a few original examples, your custom meanings, and Gemini’s final fallback; it is not a full offline translation dataset. AI explanations are labeled and can be wrong. Successful online meanings are cached locally for future offline use, with dictionary attribution links retained.
 5. Visit Vocabulary to search, edit, remove, or export **all** saved entries as JSON or CSV. Removing a notebook word preserves its custom dictionary meaning. CSV exports escape spreadsheet formula prefixes.
 6. Adjust theme, text size (16–30 px), line spacing, and typeface in Settings. The reader restores the page and scroll position when reopened. PDF bookmarks appear in the page navigation dialog when available.
 
@@ -36,8 +38,8 @@ Replacing a novel requires confirmation. The existing book remains in storage un
 ## Offline and installation
 
 - `scripts/build-offline.mjs` inspects the exact production output and generates `out/sw.js`, including a content-hashed cache version. It preloads all three document routes, their JavaScript/CSS, PDF.js worker, CMaps, fonts/WASM, icons, and sample PDF. A failed installation deletes its partial cache. Activation removes old NovelNest shell caches.
-- Navigations use ordinary document links so unvisited routes work offline without depending on a previously fetched React Server Component payload. Known document routes and versioned assets are served from the installed shell.
-- **The dictionary is excluded from Cache Storage.** It is split into 26 local JSON assets, integrity-checked using SHA-256, downloaded sequentially, and saved in IndexedDB. Interrupted downloads resume from completed shards. Only three letter shards are retained in application memory. Offline lookups never call a server.
+- Navigations use ordinary document links so unvisited routes work offline without depending on a previously fetched React Server Component payload. Navigations prefer the network while connected (so app upgrades become available on reload), falling back to the installed shell when offline. Static assets are served from the versioned shell cache.
+- **The dictionary is excluded from Cache Storage.** It has 26 letter shards plus a small irregular-forms asset, integrity-checked using SHA-256, downloaded sequentially, and saved in IndexedDB. Interrupted downloads resume from completed shards. Only three letter shards are retained in memory. A bundled manifest version triggers automatic upgrades, and reconnecting retries an incomplete upgrade. Offline lookups never call a server.
 - Novels, extracted pages, vocabulary, and custom meanings are also stored in IndexedDB. Small reading preferences use localStorage. Storage persistence is requested after import; the browser may refuse it.
 - On Android Chrome, use the browser menu → **Add to home screen / Install app**, or the in-app install button when Chrome offers it. On iPhone/iPad, use Safari → Share → **Add to Home Screen**. The browser decides when to offer installation; desktop/mobile browser capabilities differ.
 - **Install does not equal offline-ready.** Wait for both the app shell and dictionary to finish. The PDF must also be saved on that device. First use requires connectivity.
@@ -47,19 +49,27 @@ Replacing a novel requires confirmation. The existing book remains in storage un
 
 ## Dictionary source and license
 
-Bundled English data: [adambom/dictionary](https://github.com/adambom/dictionary), a JSON representation of Webster’s Unabridged Dictionary. The source repository licenses the JSON derivative under **MIT**; its original plain-text dictionary has separate Project Gutenberg terms. The complete source license (including the copyright notice for Adam Savitzky) is retained verbatim at [`public/dictionary/LICENSE.md`](public/dictionary/LICENSE.md). The app also links to it in How it works.
+The primary dictionary is **WordNet 3.1**, downloaded from its [official archive](https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz). It contributes 147,145 unique entries, plus 5,372 usable irregular-form mappings. We retain the complete license embedded in the source data at [`public/dictionary/WORDNET-LICENSE.txt`](public/dictionary/WORDNET-LICENSE.txt). Senses follow the source index order, with parts of speech and multiple definitions preserved.
 
-This is a **historical dictionary**, with dated terms and meanings, transcription defects, and gaps in modern usage. It does not contain every English word. Inflected words use a small, conservative list of possible base forms; the popup labels a suggested base form when used. A definition can contain multiple numbered senses supplied by the source. Missing words show “Meaning not available offline” and can be defined locally. A small set of original simplified English and Roman Urdu examples lives in `lib/dictionary.ts`; it is not presented as a comprehensive translation dictionary.
+Supplemental entries come from [adambom/dictionary](https://github.com/adambom/dictionary), a JSON representation of Webster’s Unabridged Dictionary. The JSON derivative is licensed under **MIT**; the original plain text has separate Project Gutenberg terms. The complete source license, including Adam Savitzky’s copyright notice, is at [`public/dictionary/LICENSE.md`](public/dictionary/LICENSE.md). Both licenses are linked in How it works. Entries from each source are labeled separately. WordNet/base forms take priority over the historical supplement.
+
+The combined dataset has **199,817 entries**, including phrases, technical vocabulary, and historical terms. No dictionary contains every word. There are still omissions, ambiguous senses, dated language, and source transcription errors. Lookup normalizes punctuation, case, typographic hyphens, apostrophes, and soft hyphens; it uses irregular forms, common endings, and compound variants. Suggested base forms are labeled, since a rule can be ambiguous. Original simplified English and Roman Urdu examples live in `lib/dictionary.ts`.
+
+The optional [Free Dictionary API](https://dictionaryapi.dev) is called directly from the browser with no credentials or referrer. Only a missing selected word is transmitted. Successful results retain entry-specific source/license links, including in JSON/CSV exports. A 3.5-second timeout, 404s, network errors, and service limits fall through to Gemini when enabled. The API can be unavailable (a live check returned an upstream 522 during development); it is not a guarantee of complete coverage or uptime. It provides English definitions, not Roman Urdu.
+
+The final fallback calls same-origin `POST /api/meaning`. The server keeps `GEMINI_API_KEY` secret, sends only the validated word to Gemini, requests structured English/Roman Urdu JSON, and rejects incomplete output. It uses the verified `gemini-3.5-flash-lite` model by default, configurable via `GEMINI_MODEL`. Quotas, timeout, invalid-key/model, and unknown-word responses give friendly errors and preserve the custom-meaning option. Provider errors and secrets are never relayed verbatim. There is no AI call when a local or cached entry exists. Both online sources can miss words; AI can invent or misunderstand meanings, so the app does not promise universal accuracy.
 
 To obtain/update the dictionary assets at development time:
 
 ```sh
+npm run dictionary:download-wordnet
 npm run dictionary:import
-# Or transform an already downloaded source JSON:
+# Or use an already downloaded WordNet archive and Webster JSON:
+npm run dictionary:download-wordnet -- /absolute/path/to/wn3.1.dict.tar.gz
 npm run dictionary:import -- /absolute/path/to/dictionary.json
 ```
 
-This script downloads the source JSON (unless supplied locally) and its license from the source repository, normalizes keys, emits letter shards, and writes counts, checksums, provenance, and a content-derived version to `public/dictionary/manifest.json`. It requires network access to retrieve the license. Commit the generated assets and review licensing/coverage before redistributing any replacement dataset. Normal app use downloads only from the app’s own origin, never GitHub. Existing installations keep their downloaded dictionary; to install changed assets, clear local data and retry the dictionary download.
+The WordNet downloader extracts only known data/index/exception files and the embedded license into ignored `.dictionary-source/wordnet/`. The importer merges sources, preserves sense ranking, and emits shards, irregular forms, licenses, source archive checksums, and a content-derived version in `public/dictionary/manifest.json`. It needs network access for the supplemental license. Commit generated assets and review licensing before distributing changed data. Runtime dictionary installation uses only the app’s origin, never the source download sites. Existing installations detect a new bundled version and update changed shards in place; clearing personal data is unnecessary.
 
 The sample excerpt is from *Pride and Prejudice* (1813), by Jane Austen, a public-domain work; the development script typesets the opening passage into a PDF. PDF.js is Apache-2.0; its copied resource license files are distributed with those resources. Other dependencies retain their own licenses.
 
@@ -78,7 +88,7 @@ The sample excerpt is from *Pride and Prejudice* (1813), by Jane Austen, a publi
 | `scripts/prepare-assets.mjs` | Matching PDF.js worker/resources, icons, and sample generation |
 | `scripts/build-offline.mjs` | Production shell precache and service worker |
 
-Only the current PDF page is rendered. Paragraphs contain normal selectable text; word detection uses browser caret APIs and a temporary text Range, avoiding thousands of interactive word elements. Uploaded PDF JavaScript/actions are never executed; the app only requests text and bookmark metadata and renders strings through React. The app makes no requests containing PDFs or personal reading data.
+Only the current PDF page is rendered. Paragraphs contain normal selectable text; word detection uses browser caret APIs and a temporary Range. Uploaded PDF JavaScript/actions are never executed; the app requests text and bookmarks and renders strings through React. No request contains PDF content or reading history. Online fallback requests contain the selected word only. `hosting-worker/index.js` implements the server-only Gemini endpoint and serves the built frontend through the platform’s `ASSETS` binding; `scripts/build-hosting.mjs` packages both.
 
 ## Validation
 
@@ -90,13 +100,15 @@ npm test
 
 Tests use Playwright with installed Google Chrome (`channel: chrome`) and serve `out/` on port 3000. If Chrome is not installed, install it or configure a Playwright-managed Chromium browser in `playwright.config.ts`.
 
-The browser suite covers real PDF extraction; first-time dictionary/shell installation; tap lookup, punctuation, repeated words, dataset entries; custom Roman Urdu and notebook editing; export; page/theme/font persistence; offline reload and navigation; corrupt/scanned replacement rollback; clear data; and a 390px mobile viewport with popup bounds. Screenshots are written to `artifacts/`, and traces are retained for failures. Device emulation does not replace a physical Android/iOS test. Storage exhaustion and very large novels depend on device resources and should also be tested on the target phone.
+The suite includes server tests for input validation, provider quotas, structured bilingual output, secret redaction, and asset serving. Browser tests cover PDF extraction; dictionary/shell installation; popup selection and bounds; notebook editing/export; persistence; offline routes; corrupt/scanned replacement rollback; clear data; mobile layout; dictionary upgrades without losing a book; the reported missing words; online fallback order; attribution; disabling online requests; and cached online results offline. External responses are mocked for reproducible browser tests; Gemini is also smoke-tested live with the hosted configuration. Screenshots go to `artifacts/`, with failure traces retained. Emulation does not replace physical Android/iOS tests; storage exhaustion and very large novels also need device testing.
 
 ## Deployment
 
-Upload **the contents of `out/`** to any static HTTPS host with directory index support. Serve `/sw.js` with `Cache-Control: no-cache` (or equivalent revalidation), JavaScript with appropriate MIME types (`.mjs` included), and preserve the site root paths. Do not use a rewrite that returns HTML for missing dictionary/JS files. The project uses root-relative URLs and is intended to live at the origin root.
+The Sites deployment uses **`dist/server/index.js`** and **`dist/client/`**, with an `ASSETS` binding declared by `dist/server/wrangler.json`. The source hosting manifest preserves the existing Site identity and has no `static` declaration because Gemini requires a server. Configure `GEMINI_API_KEY` as a secret and `GEMINI_MODEL` as an optional runtime variable before deployment. Never put either secret value in a `NEXT_PUBLIC_*` variable.
 
-To redeploy, run `npm ci && npm run build` and publish the resulting `out/`. The generated cache version changes with the output. The included `.openai/hosting.json` declares a static Sites deployment and carries that Site’s project identity; use your own hosting configuration when deploying independently.
+For an independent static-only deployment, upload `out/` to an HTTPS host with directory index support. Offline and free dictionary features work; Gemini needs the provided Worker endpoint or an equivalent secure backend at `/api/meaning`. Serve `/sw.js` with `Cache-Control: no-cache`, use correct MIME types including `.mjs`, and preserve root-relative paths. Do not return HTML for missing dictionary/JS files.
+
+To redeploy, run `npm ci && npm run build` and publish `dist/` as a Worker deployment. The generated shell cache version changes with the output. Keep the current audience and Site identity; use separate configuration when deploying independently. Provider keys stay in the hosting runtime across builds.
 
 ## Practical limits
 
@@ -104,4 +116,4 @@ To redeploy, run `npm ci && npm run build` and publish the resulting `out/`. The
 - Text-based PDFs only. Scanned books require OCR in another tool before import. Pages with no text are clearly labeled; an entirely scanned PDF is rejected.
 - Text reflows for reading comfort. Complex columns, unusual encodings, tables, illustrations, headers/footers, and paragraph reconstruction may not match the original layout. This is a text reader, not a faithful visual PDF viewer. Some PDFs have no bookmarks.
 - Modern browsers with IndexedDB, service workers, Web Crypto, Unicode regular expressions, and browser caret-position APIs are required. The selection handler supports both standard caret positioning and Chromium/WebKit’s range fallback.
-- The dictionary is English. Roman Urdu is manually curated and user-created. There is no OCR, cloud backup, vocabulary import, automated translation, speech, or AI integration.
+- Dictionaries are English. Roman Urdu is manually curated/user-created or produced by the Gemini fallback. There is no OCR, cloud backup, vocabulary import, speech, or contextual whole-sentence translation. Online results and AI availability remain subject to third-party service limits.

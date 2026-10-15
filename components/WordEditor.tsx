@@ -12,8 +12,8 @@ export function WordEditor({ meaning, existing, onClose, onSaved }: { meaning: M
     e.preventDefault(); if (!definition.trim() && !romanUrdu.trim()) return;
     setSaving(true);
     try {
-      const value: Vocabulary = { word: meaning.word, definition: definition.trim(), romanUrdu: romanUrdu.trim(), source: "custom", note: note.trim(), savedAt: existing?.savedAt ?? new Date().toISOString() };
-      await put("custom", value.word, { word: value.word, definition: value.definition, romanUrdu: value.romanUrdu, source: "custom" });
+      const value: Vocabulary = { word: meaning.word, definition: definition.trim(), romanUrdu: romanUrdu.trim(), source: "custom", note: note.trim(), savedAt: existing?.savedAt ?? new Date().toISOString(), ...(meaning.attribution ? { attribution: meaning.attribution } : {}) };
+      await put("custom", value.word, { word: value.word, definition: value.definition, romanUrdu: value.romanUrdu, source: "custom", ...(value.attribution ? { attribution: value.attribution } : {}) });
       await put("vocabulary", value.word, value); await refreshVocabulary(); onSaved(value); toast("Your meaning is saved for the next time you meet this word.");
     } catch (error) { toast(storageError(error)); } finally { setSaving(false); }
   };

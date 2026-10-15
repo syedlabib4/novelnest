@@ -5,12 +5,13 @@
   "scripts": {
     "predev": "node scripts/prepare-assets.mjs",
     "dev": "next dev --webpack",
-    "build": "node scripts/prepare-assets.mjs && next build --webpack && node scripts/build-offline.mjs",
-    "start": "serve out -l 3000",
-    "preview": "serve out -l 3000",
+    "build": "node scripts/prepare-assets.mjs && next build --webpack && node scripts/build-offline.mjs && node scripts/build-hosting.mjs",
+    "start": "node scripts/preview.mjs",
+    "preview": "node scripts/preview.mjs",
     "typecheck": "tsc --noEmit",
     "dictionary:import": "node scripts/import-dictionary.mjs",
-    "test": "playwright test"
+    "dictionary:download-wordnet": "node scripts/download-wordnet.mjs",
+    "test": "node --test tests/server.test.mjs && playwright test"
   },
   "dependencies": {
     "next": "16.4.1",

@@ -38,7 +38,7 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
   popup = await tapWord(page, "universally"); await expect(popup).toContainText("By everyone"); await page.keyboard.press("Escape");
   popup = await tapWord(page, "acknowledged,"); await expect(popup.getByRole("heading")).toHaveText("acknowledged"); await page.keyboard.press("Escape");
   // A word outside the curated examples confirms the full dataset was imported.
-  popup = await tapWord(page, "possession"); await expect(popup).toContainText("Webster’s dictionary"); await page.keyboard.press("Escape");
+  popup = await tapWord(page, "possession"); await expect(popup).toContainText("WordNet"); await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Reading settings" }).click();
   await page.getByRole("button", { name: "Nightfall" }).click();
   await page.getByLabel("Text size").fill("24");
@@ -115,4 +115,58 @@ test.describe("a phone reading corner", () => {
     await page.getByRole("button",{name:"Go to page"}).click();await page.getByRole("spinbutton").fill("3");await page.getByRole("button",{name:"Go",exact:true}).click();
     await expect(page.locator(".page-location>span")).toHaveText("3 / 3");await expect(page.getByRole("button",{name:"Next page"})).toBeDisabled();
   });
+});
+
+test("dictionary upgrades preserve reading data and resolve the reported words offline", async ({ page, context }) => {
+  let externalRequests=0;
+  page.on("request",r=>{if(r.url().startsWith("https://api.dictionaryapi.dev/")||r.url().includes("/api/meaning"))externalRequests++;});
+  await page.goto("/");await expect(page.getByRole("button",{name:"Ready for offline"})).toBeVisible({timeout:90000});
+  await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
+  const popup=await tapWord(page,"universally");await popup.getByRole("button",{name:"Save word",exact:true}).click();await page.keyboard.press("Escape");
+  await page.getByRole("button",{name:"Next page"}).click();await expect(page.locator(".page-location>span")).toHaveText("2 / 3");
+  // Simulate a previously installed dictionary with the known gaps, keeping the
+  // real PDF, reading position, and vocabulary created through the UI.
+  const bookId=await page.evaluate(async()=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open("novelnest",1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    const book=await new Promise<{id:string}>((resolve,reject)=>{const r=db.transaction("state").objectStore("state").get("novel");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    await new Promise<void>((resolve,reject)=>{const tx=db.transaction(["state","dictionary"],"readwrite");tx.objectStore("state").put({version:"webster-418eaa909665",count:85948},"dictionary-ready");for(const letter of ["b","c","e","t","_forms"]){tx.objectStore("dictionary").delete(letter);tx.objectStore("state").put("legacy",`shard-${letter}`);}tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();return book.id;
+  });
+  await page.reload();await expect(page.locator(".page-location>span")).toHaveText("2 / 3");
+  await page.getByRole("button",{name:"Reading settings"}).click();await expect(page.getByText("199,817 offline dictionary entries")).toBeVisible({timeout:90000});await page.getByRole("button",{name:"Close dialog"}).click();
+  await context.setOffline(true);
+  for(const word of ["babbling","transmitted","commanded","economy","Babbling!","cried","went","children","constructor"]){
+    await page.getByLabel("Look up a word").fill(word);await page.getByRole("button",{name:"Find meaning"}).click();
+    const definition=page.getByRole("dialog");await expect(definition).toContainText("WordNet");await expect(definition).not.toContainText("Meaning not available");
+    if(word==="went")await expect(definition).toContainText("From “go”");await page.keyboard.press("Escape");
+  }
+  expect(externalRequests).toBe(0);
+  const persistedId=await page.evaluate(async()=>{const db=await new Promise<IDBDatabase>(resolve=>{const r=indexedDB.open("novelnest",1);r.onsuccess=()=>resolve(r.result);});return new Promise<string>(resolve=>{const r=db.transaction("state").objectStore("state").get("novel");r.onsuccess=()=>{db.close();resolve(r.result.id);};});});expect(persistedId).toBe(bookId);
+  await page.getByRole("link",{name:"Open vocabulary"}).click();await expect(page.getByRole("heading",{name:"universally",exact:true})).toBeVisible();
+});
+
+test("online fallbacks run in order, respect settings, and cache bilingual results offline", async ({ page, context })=>{
+  const calls:string[]=[];
+  await page.route("https://api.dictionaryapi.dev/**",async route=>{
+    const word=decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);calls.push(`dictionary:${word}`);
+    if(word==="doomscrolling")return route.fulfill({json:[{word,license:{name:"CC BY-SA 3.0",url:"https://creativecommons.org/licenses/by-sa/3.0/"},sourceUrls:["https://en.wiktionary.org/wiki/doomscrolling"],meanings:[{partOfSpeech:"noun",definitions:[{definition:"Continually reading distressing news online."}]}]}]});
+    return route.fulfill({status:404,json:{title:"No Definitions Found"}});
+  });
+  await page.route("**/api/meaning",async route=>{
+    const {word}=route.request().postDataJSON();calls.push(`gemini:${word}`);
+    if(word==="novelnestlimitword")return route.fulfill({status:429,json:{error:"Gemini’s usage limit has been reached. Try later or add your own meaning."}});
+    return route.fulfill({json:{found:true,word,definition:"A quiet imaginary reading corner.",romanUrdu:"Parhne ka pur-sukoon kona.",source:"Gemini AI"}});
+  });
+  await page.goto("/");await expect(page.getByRole("button",{name:"Ready for offline"})).toBeVisible({timeout:90000});
+  await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
+  const lookup=async(word:string)=>{await page.getByLabel("Look up a word").fill(word);await page.getByRole("button",{name:"Find meaning"}).click();return page.getByRole("dialog");};
+  let popup=await lookup("doomscrolling");await expect(popup).toContainText("Continually reading distressing news online.");await expect(popup.getByRole("link",{name:"CC BY-SA 3.0"})).toBeVisible();await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling"]);
+  popup=await lookup("novelnestaiword");await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText("AI explanation");await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling","dictionary:novelnestaiword","gemini:novelnestaiword"]);
+  await context.setOffline(true);await page.reload();
+  popup=await lookup("novelnestaiword");await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText("saved for offline");await page.keyboard.press("Escape");
+  popup=await lookup("doomscrolling");await expect(popup).toContainText("Continually reading distressing news online.");await page.keyboard.press("Escape");expect(calls).toHaveLength(3);
+  await context.setOffline(false);
+  await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("checkbox",{name:"Online dictionary fallback"}).uncheck();await page.getByRole("button",{name:"Close dialog"}).click();
+  popup=await lookup("novelnestdisabledword");await expect(popup).toContainText("Meaning not available offline");await page.keyboard.press("Escape");expect(calls).toHaveLength(3);
+  await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("checkbox",{name:"Online dictionary fallback"}).check();await page.getByRole("button",{name:"Close dialog"}).click();
+  popup=await lookup("novelnestlimitword");await expect(popup).toContainText("Gemini’s usage limit");await expect(popup.getByRole("button",{name:"Add your meaning"})).toBeEnabled();await page.keyboard.press("Escape");
 });

@@ -17,10 +17,10 @@ export function VocabularyNotebook() {
   useEffect(() => { void load(); }, [load]);
   const filtered = entries.filter(entry => `${entry.word} ${entry.definition} ${entry.romanUrdu} ${entry.note}`.toLowerCase().includes(query.toLowerCase()));
   const exportEntries = (format: "json" | "csv") => {
-    const columns: (keyof Vocabulary)[] = ["word", "definition", "romanUrdu", "note", "savedAt", "source"];
+    const columns: (keyof Vocabulary)[] = ["word", "definition", "romanUrdu", "note", "savedAt", "source", "attribution"];
     // Prevent spreadsheet formula evaluation when opening an exported CSV.
     const csvCell = (value: string) => '"' + (/^[\s]*[=+\-@]/.test(value) ? "'" : "") + value.replace(/"/g, '""') + '"';
-    const data = format === "json" ? JSON.stringify({ app: "NovelNest", version: 1, exportedAt: new Date().toISOString(), words: entries }, null, 2) : "\uFEFF" + [columns.join(","), ...entries.map(entry => columns.map(column => csvCell(String(entry[column] ?? ""))).join(","))].join("\r\n");
+    const data = format === "json" ? JSON.stringify({ app: "NovelNest", version: 1, exportedAt: new Date().toISOString(), words: entries }, null, 2) : "\uFEFF" + [columns.join(","), ...entries.map(entry => columns.map(column => csvCell(column === "attribution" ? JSON.stringify(entry.attribution ?? []) : String(entry[column] ?? ""))).join(","))].join("\r\n");
     const url = URL.createObjectURL(new Blob([data], { type: format === "json" ? "application/json" : "text/csv;charset=utf-8" }));
     const link = document.createElement("a"); link.href = url; link.download = `novelnest-vocabulary-${new Date().toISOString().slice(0, 10)}.${format}`; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
     toast(`Your ${entries.length} saved words have been exported.`);

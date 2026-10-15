@@ -7,18 +7,43 @@ import { normalizeWord } from "@/lib/words";
 import type { Meaning, Vocabulary } from "@/lib/types";
 import { useApp } from "./AppProvider";
 import { WordEditor } from "./WordEditor";
+import { lookupOnline, lookupGemini } from "@/lib/online-dictionary";
 
 export interface WordAnchor { word: string; rect: { top: number; left: number; width: number; height: number }; scrollY: number; token: number }
 export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; onClose: () => void }) {
-  const { toast, refreshVocabulary, dictionary } = useApp();
+  const { toast, refreshVocabulary, dictionary, online, preferences } = useApp();
   const [meaning, setMeaning] = useState<Meaning | null>(null), [saved, setSaved] = useState<Vocabulary | undefined>(), [saving, setSaving] = useState(false), [editing, setEditing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number; below: boolean; arrow: number } | null>(null);
+  const [onlineLoading, setOnlineLoading] = useState(false), [onlineError, setOnlineError] = useState("");
+  const [onlineStage, setOnlineStage] = useState("");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    let cancelled = false; setMeaning(null); setSaved(undefined); setPosition(null);
-    Promise.all([lookup(anchor.word), get<Vocabulary>("vocabulary", normalizeWord(anchor.word))]).then(([value, entry]) => { if (!cancelled) { setMeaning(value); setSaved(entry); } }).catch(error => { if (!cancelled) { toast(storageError(error)); onClose(); } });
-    return () => { cancelled = true; };
-  }, [anchor, toast, onClose]);
+    let cancelled = false; const controller = new AbortController();
+    setMeaning(null); setSaved(undefined); setPosition(null); setOnlineLoading(false); setOnlineError("");
+    void (async () => {
+      try {
+        const [value, entry] = await Promise.all([lookup(anchor.word), get<Vocabulary>("vocabulary", normalizeWord(anchor.word))]);
+        if (cancelled) return; setMeaning(value); setSaved(entry);
+        if (value.source !== "unavailable" || !online || !preferences.onlineLookup) return;
+        setOnlineLoading(true); setOnlineStage("Checking the free dictionary…");
+        try {
+          let result: Meaning | null = null;
+          let dictionaryError = "";
+          try { result = await lookupOnline(anchor.word, controller.signal); } catch (error) { if (controller.signal.aborted) throw error; dictionaryError = error instanceof Error ? error.message : "The online dictionary is unavailable."; }
+          if (cancelled) return;
+          if (!result && preferences.aiLookup) { setOnlineStage("Asking Gemini for a little clarity…"); result = await lookupGemini(anchor.word, controller.signal); }
+          if (cancelled) return;
+          if (result) {
+            setMeaning(result);
+            try { await put("state", `online-meaning:${result.word}`, result); } catch { if (!cancelled) toast("Definition found, but it couldn’t be saved for offline use. Check your device storage."); }
+          } else setOnlineError(dictionaryError || "No reliable meaning was found online. You can add your own meaning.");
+        } catch (error) { if (!cancelled) setOnlineError(error instanceof Error ? error.message : "Online lookup is unavailable. Please try again."); }
+        finally { if (!cancelled) setOnlineLoading(false); }
+      } catch (error) { if (!cancelled) { toast(storageError(error)); onClose(); } }
+    })();
+    return () => { cancelled = true; controller.abort(); };
+  }, [anchor, toast, onClose, dictionary.state, online, preferences.onlineLookup, preferences.aiLookup, retry]);
   useLayoutEffect(() => {
     const el = card.current; if (!el || editing) return;
     const place = () => {
@@ -53,7 +78,7 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
   return <div ref={card} className={`word-popup ${position?.below ? "below" : "above"}`} role="dialog" aria-label={`Meaning of ${anchor.word}`} style={{ top: position?.top ?? 0, left: position?.left ?? 12, visibility: position ? "visible" : "hidden", "--arrow-left": `${position?.arrow ?? 40}px` } as React.CSSProperties}>
     <div className="word-popup-heading"><span className="eyebrow">A LITTLE CLARITY</span><button className="icon-button" aria-label="Close definition" onClick={onClose}><X size={17} /></button></div>
     <h2>{meaning?.word ?? anchor.word}</h2>
-    {!meaning ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />Finding its meaning…</div> : <><div className="definition-scroll">{meaning.matchedWord && <span className="word-form">From “{meaning.matchedWord}” · suggested base form</span>}{meaning.definition ? <><span className="definition-label">ENGLISH</span><p>{meaning.definition}</p></> : <p className="missing-definition">Meaning not available offline{dictionary.state !== "ready" && ". Your dictionary download isn’t complete yet"}.</p>}{meaning.romanUrdu && <div className="roman-definition"><span className="definition-label">ROMAN URDU</span><p>{meaning.romanUrdu}</p></div>}</div>
-      <div className="word-popup-actions">{meaning.definition || meaning.romanUrdu ? <button className={`button ${saved ? "saved-button" : "primary"}`} disabled={!!saved || saving} onClick={() => void save()}>{saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? "Word saved" : "Save word"}</button> : null}<button className="text-button" onClick={() => setEditing(true)}><PencilLine size={14} />{meaning.definition ? "Edit meaning" : "Add your meaning"}</button></div><span className="definition-source">{meaning.source === "unavailable" ? "Your words, in your own words." : meaning.source === "custom" ? "Your personal meaning · on this device" : `${meaning.source} · offline`}</span></>}
+    {!meaning ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />Finding its meaning…</div> : <><div className="definition-scroll">{meaning.matchedWord && <span className="word-form">From “{meaning.matchedWord}” · suggested base form</span>}{meaning.definition ? <><span className="definition-label">ENGLISH</span><p>{meaning.definition}</p></> : onlineLoading ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />{onlineStage}</div> : <p className="missing-definition">Meaning not available offline{dictionary.state !== "ready" && ". Your dictionary download isn’t complete yet"}.</p>}{meaning.romanUrdu && <div className="roman-definition"><span className="definition-label">ROMAN URDU</span><p>{meaning.romanUrdu}</p></div>}{meaning.source === "Gemini AI" && <p className="ai-disclaimer">AI explanation · check the meaning against the story’s context.</p>}{onlineError && !meaning.definition && <p className="online-lookup-error" role="status">{onlineError}</p>}</div>
+      <div className="word-popup-actions">{meaning.definition || meaning.romanUrdu ? <button className={`button ${saved ? "saved-button" : "primary"}`} disabled={!!saved || saving} onClick={() => void save()}>{saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? "Word saved" : "Save word"}</button> : null}<button className="text-button" disabled={onlineLoading} onClick={() => setEditing(true)}><PencilLine size={14} />{meaning.definition ? "Edit meaning" : "Add your meaning"}</button>{onlineError && online && <button className="text-button" onClick={() => setRetry(n => n + 1)}>Retry online</button>}</div><span className="definition-source">{meaning.source === "unavailable" ? "Custom meanings stay on your device." : meaning.source === "custom" ? "Your personal meaning · on this device" : ["Free Dictionary API", "Gemini AI"].includes(meaning.source) ? `${meaning.source} · saved for offline` : `${meaning.source} · offline`}</span>{meaning.attribution?.length ? <div className="definition-attribution">{meaning.attribution.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">{link.name}</a>)}</div> : null}</>}
   </div>;
 }

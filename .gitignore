@@ -1,6 +1,7 @@
 node_modules/
 .next/
 out/
+dist/
 test-results/
 playwright-report/
 artifacts/
@@ -8,6 +9,7 @@ artifacts/
 *.tsbuildinfo
 *.tar.gz
 .env*
+!.env.example
 public/pdf.worker.min.mjs
 public/cmaps/
 public/standard_fonts/

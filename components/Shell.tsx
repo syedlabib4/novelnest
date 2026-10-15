@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { ArrowUpRight, BookOpen, BookOpenText, HelpCircle, Leaf, LibraryBig, NotebookPen, Settings2, ShieldCheck, WifiOff } from "lucide-react";
 import { useApp } from "./AppProvider";
 
-export function Brand() { return <Link href="/" className="brand" aria-label="NovelNest home"><span className="brand-icon"><BookOpenText size={24} strokeWidth={1.6} /></span><span>NovelNest<span className="brand-dot">.</span></span><small className="brand-credit">-by labib-</small></Link>; }
+export function Brand() { return <Link href="/" className="brand" aria-label="NovelNest home"><span className="brand-icon"><BookOpenText size={24} strokeWidth={1.6} /></span><span>NovelNest<span className="brand-dot">.</span></span></Link>; }
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { vocabularyCount, dictionary, shellReady, online, showSettings, showInfo, canInstall, install } = useApp();

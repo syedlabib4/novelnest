@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, Sparkles, X } from "lucide-react";
 import { selectedExcerpt } from "@/lib/reader-selection";
 import { useApp } from "./AppProvider";
+import { allowReadingSelection, readingIntent, readingRoot } from "@/lib/reader-interaction";
 
 export function SelectionActions({ onExplain, onSelect }: { onExplain: (text: string) => void; onSelect: () => void }) {
   const [value, setValue] = useState<{ text: string; sentence?: string; top: number; left: number; width: number } | null>(null), [copied, setCopied] = useState(false);
@@ -17,6 +18,11 @@ export function SelectionActions({ onExplain, onSelect }: { onExplain: (text: st
       const element = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
       const root = element?.closest<HTMLElement>(".pdf-text-layer, .pdf-ocr-layer, .reading-content:not(.highlighting)");
       if (!root || !root.contains(range.endContainer)) { setValue(null); return; }
+      const intent = readingIntent(root);
+      if (intent === "lookup" || intent === "press") {
+        if (intent === "lookup") selection.removeAllRanges();
+        setValue(null); return;
+      }
       const excerpt = selectedExcerpt(root, range); if (!excerpt.text) { setValue(null); return; }
       const rect = range.getBoundingClientRect(), view = window.visualViewport;
       const width = view?.width ?? innerWidth, height = view?.height ?? innerHeight, top = view?.offsetTop ?? 0, left = view?.offsetLeft ?? 0;
@@ -25,8 +31,16 @@ export function SelectionActions({ onExplain, onSelect }: { onExplain: (text: st
       setCopied(false); callbacks.current.onSelect();
     };
     const changed = () => { clearTimeout(timer); timer = setTimeout(update, 160); };
+    const selectStart = (event: Event) => { const root = readingRoot(event.target); if (root && readingIntent(root) === "lookup") event.preventDefault(); };
+    const contextMenu = (event: Event) => {
+      const root = readingRoot(event.target); if (!root) return;
+      if (readingIntent(root) === "lookup") event.preventDefault();
+      else { allowReadingSelection(root); changed(); }
+    };
+    const key = (event: KeyboardEvent) => { if ((event.shiftKey && event.key.startsWith("Arrow")) || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a")) allowReadingSelection(); };
     document.addEventListener("selectionchange", changed); window.addEventListener("scroll", changed, true);
-    return () => { clearTimeout(timer); document.removeEventListener("selectionchange", changed); window.removeEventListener("scroll", changed, true); };
+    document.addEventListener("selectstart", selectStart, true); document.addEventListener("contextmenu", contextMenu, true); document.addEventListener("keydown", key);
+    return () => { clearTimeout(timer); document.removeEventListener("selectionchange", changed); window.removeEventListener("scroll", changed, true); document.removeEventListener("selectstart", selectStart, true); document.removeEventListener("contextmenu", contextMenu, true); document.removeEventListener("keydown", key); };
   }, []);
   if (!value) return null;
   const copy = async () => {

@@ -2,6 +2,67 @@ import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+test("bottom zoom buttons enlarge the PDF, persist offline and keep word taps stable", async ({ page, context }) => {
+  await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 2; i++) pdf.addPage([600, 800]).drawText("Anna thought the garden looked quiet.", { x: 60, y: 650, size: 20 });
+  await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "button-zoom.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) });
+  await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
+  const fit = (await page.locator(".pdf-page-stage").boundingBox())!.width;
+  const reset = page.getByRole("button", { name: "Reset PDF zoom", exact: true }); await expect(reset).toHaveText("100%");
+  await page.getByRole("button", { name: "Zoom in", exact: true }).click(); await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect(reset).toHaveText("150%");
+  await expect.poll(async () => (await page.locator(".pdf-page-stage").boundingBox())!.width / fit).toBeCloseTo(1.5, 1);
+  await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await page.locator(".pdf-page-scroll").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  const span = page.locator(".pdf-text-layer span").filter({ hasText: "Anna thought" }).first();
+  const point = await span.evaluate(el => {
+    const node = el.firstChild!, start = node.textContent!.indexOf("garden"), range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + 6);
+    const viewport = el.closest<HTMLElement>(".pdf-page-scroll")!, rect = range.getBoundingClientRect(), view = viewport.getBoundingClientRect();
+    viewport.scrollLeft += rect.left + rect.width / 2 - view.left - view.width / 2;
+    window.scrollBy(0, range.getBoundingClientRect().top - innerHeight / 3);
+    const final = range.getBoundingClientRect(); return { x: final.left + final.width / 2, y: final.top + final.height / 2 };
+  });
+  await page.touchscreen.tap(point.x, point.y);
+  const popup = page.getByRole("dialog", { name: "Meaning of garden", exact: true }); await expect(popup).toBeVisible(); await page.waitForTimeout(700); await expect(popup).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "Selected text actions" })).toHaveCount(0); await page.keyboard.press("Escape");
+  await context.setOffline(true); await page.reload(); await expect(reset).toHaveText("150%"); await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
+  await page.getByRole("button", { name: "Next page", exact: true }).click(); await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-page", "2"); await expect(reset).toHaveText("150%");
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom out", exact: true }).click();
+  await expect(reset).toHaveText("75%"); await expect(page.getByRole("button", { name: "Zoom out", exact: true })).toBeDisabled();
+  for (let i = 0; i < 9; i++) await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect(reset).toHaveText("300%"); await expect(page.getByRole("button", { name: "Zoom in", exact: true })).toBeDisabled();
+  await reset.click(); await expect(reset).toHaveText("100%"); await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
+});
+test("a delayed browser selection after a short tap cannot replace the meaning card; a deliberate hold still selects", async ({ page, context }) => {
+  await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
+  const pdf = await PDFDocument.create(); pdf.addPage([600, 800]).drawText("Anna thought the garden looked quiet.", { x: 60, y: 650, size: 20 });
+  await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "tap-selection-race.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) });
+  await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
+  const span = page.locator(".pdf-text-layer span").filter({ hasText: "Anna thought" }).first();
+  await span.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const point = await span.evaluate(el => { const node = el.firstChild!, start = node.textContent!.indexOf("garden"), range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + 6); const r = range.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.touchscreen.tap(point.x, point.y);
+  const popup = page.getByRole("dialog", { name: "Meaning of garden", exact: true }); await expect(popup).toBeVisible();
+  // Android can report native selection after touchend and after React has
+  // already opened the definition, sometimes on a different nearby word.
+  await span.evaluate(el => {
+    const node = el.firstChild!, range = document.createRange(); range.setStart(node, 0); range.setEnd(node, 4);
+    setTimeout(() => { const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range); }, 80);
+  });
+  await page.waitForTimeout(800);
+  await expect(popup).toBeVisible({ timeout: 1500 });
+  await expect(page.getByRole("toolbar", { name: "Selected text actions" })).toHaveCount(0);
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
+  await page.keyboard.press("Escape");
+  const session = await context.newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await page.waitForTimeout(650); await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.getByRole("toolbar", { name: "Selected text actions" })).toBeVisible(); await expect(popup).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain("garden");
+  await session.detach();
+});
 test("phone cards show all three actions, long answers scroll, selection copies, and the PDF renders at screen density", async ({ page, context }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -22,6 +83,9 @@ test("phone cards show all three actions, long answers scroll, selection copies,
   let popup = page.getByRole("dialog", { name: "Meaning of garden", exact: true });
   await expect(popup.getByRole("group", { name: "Word actions" }).getByRole("button")).toHaveCount(3);
   for (const name of ["Ask from Gemini", "Explain in Roman Urdu", "Save word"]) await expect(popup.getByRole("button", { name, exact: true })).toBeVisible();
+  await popup.getByRole("button", { name: "Copy word", exact: true }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("garden");
+  await expect(popup).toBeVisible(); await expect(page.getByRole("toolbar", { name: "Selected text actions" })).toHaveCount(0);
   await expect(popup.locator(".meaning-card").first()).toHaveCSS("border-top-width", "1px");
   await page.screenshot({ path: "artifacts/reader-cards-phone.png" });
   await popup.getByRole("button", { name: "Ask from Gemini", exact: true }).click();

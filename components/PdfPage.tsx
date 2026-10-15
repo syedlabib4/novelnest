@@ -7,11 +7,13 @@ import type { WordAnchor } from "./WordDefinitionPopup";
 import { saveOcrPage } from "@/lib/storage";
 import { contextAt, pdfContextText } from "@/lib/context";
 import { selectionText, wordSelectionAt } from "@/lib/reader-selection";
+import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent } from "@/lib/reader-interaction";
 
-export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; page: ReadingPage; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
+export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: Novel; page: ReadingPage; zoom: number; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
   const host = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), textHost = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null), ocrAbort = useRef<AbortController | null>(null);
   const nativeText = useRef("");
+  const scrollHost = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number; root: HTMLElement } | null>(null), hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), held = useRef(false);
   const ocrHost = useRef<HTMLDivElement>(null);
   const [density, setDensity] = useState(1);
@@ -50,9 +52,11 @@ export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; p
     ocrAbort.current?.abort(); canvas.current = null;
     surface.current?.replaceChildren(); textHost.current?.replaceChildren();
     if (!doc || !width) return;
+    const scroll = scrollHost.current;
+    const center = scroll ? (scroll.scrollLeft + scroll.clientWidth / 2) / Math.max(scroll.scrollWidth, scroll.clientWidth) : .5;
     void (async () => {
       const pdfjs = await import("pdfjs-dist"); const pdfPage = await doc.getPage(page.number); if (!active) return;
-      const base = pdfPage.getViewport({ scale: 1 }), viewport = pdfPage.getViewport({ scale: width / base.width });
+      const base = pdfPage.getViewport({ scale: 1 }), viewport = pdfPage.getViewport({ scale: width * zoom / base.width });
       const ratio = Math.min(Math.max(1, window.devicePixelRatio || 1) * density, Math.sqrt(16_000_000 / (viewport.width * viewport.height)), 8192 / Math.max(viewport.width, viewport.height));
       const element = document.createElement("canvas"); element.width = Math.ceil(viewport.width * ratio); element.height = Math.ceil(viewport.height * ratio); element.setAttribute("aria-label", `PDF page ${page.number}`);
       element.style.width = "100%"; element.style.height = "100%";
@@ -69,9 +73,10 @@ export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; p
         layer.textDivs.forEach((span, index) => { span.dataset.contextStart = String(model.offsets[index]); });
       }
       if (active) setRendering(false);
+      requestAnimationFrame(() => { if (active && scroll) scroll.scrollLeft = Math.max(0, center * viewport.width - scroll.clientWidth / 2); });
     })().catch(e => { if (active && e?.name !== "RenderingCancelledException") { setRendering(false); setError("Couldn’t display this PDF page. Reopen the book to try again."); } });
     return () => { active = false; render?.cancel(); layer?.cancel(); ocrAbort.current?.abort(); clearTimeout(hold.current); press.current = null; };
-  }, [doc, width, page.number, density]);
+  }, [doc, width, page.number, density, zoom]);
   useEffect(() => {
     const element = ocrHost.current; if (element) selectionText.set(element, ocrModel.text);
     return () => { if (element) selectionText.delete(element); };
@@ -84,15 +89,16 @@ export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; p
   }, []);
   const finishPress = () => { clearTimeout(hold.current); press.current = null; };
   const startPress = (event: React.PointerEvent<HTMLDivElement>) => {
-    finishPress(); held.current = false; if (!event.isPrimary || event.button !== 0) return;
+    finishPress(); held.current = false; if (event.button === 2) { allowReadingSelection(event.currentTarget); return; } if (!event.isPrimary || event.button !== 0) return;
+    beginReadingPress(event.currentTarget);
     const point = { x: event.clientX, y: event.clientY, root: event.currentTarget }; press.current = point;
     hold.current = setTimeout(() => {
       if (press.current !== point) return;
       const hit = wordSelectionAt(point.root, point.x, point.y);
-      if (hit) { held.current = true; const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(hit.range); }
+      if (hit) { held.current = true; allowReadingSelection(point.root); const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(hit.range); }
     }, 450);
   };
-  const movePress = (event: React.PointerEvent<HTMLDivElement>) => { const point = press.current; if (point && Math.hypot(event.clientX - point.x, event.clientY - point.y) > 10) finishPress(); };
+  const movePress = (event: React.PointerEvent<HTMLDivElement>) => { const point = press.current; if (point && Math.hypot(event.clientX - point.x, event.clientY - point.y) > 10) { if (event.pointerType !== "touch") allowReadingSelection(point.root); finishPress(); } };
   const lookupAt = (root: HTMLElement, x: number, y: number) => {
     const hit = wordSelectionAt(root, x, y); if (!hit) return;
     const { word, node, start, rect } = hit;
@@ -102,8 +108,8 @@ export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; p
     onWord({ word, context, rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }, scrollY: window.scrollY });
   };
   const lookup = (event: React.MouseEvent<HTMLDivElement>) => { if (!held.current && window.getSelection()?.isCollapsed && event.detail <= 1) lookupAt(event.currentTarget, event.clientX, event.clientY); };
-  const release = (event: React.PointerEvent<HTMLDivElement>) => { const point = press.current; finishPress(); if (point && event.pointerType === "touch" && !held.current && window.getSelection()?.isCollapsed) { lookupAt(point.root, event.clientX, event.clientY); held.current = true; } };
-  const pointerHandlers = { onPointerDown: startPress, onPointerMove: movePress, onPointerUp: release, onPointerCancel: finishPress, onPointerLeave: () => { if (press.current) finishPress(); } };
+  const release = (event: React.PointerEvent<HTMLDivElement>) => { const point = press.current; finishPress(); if (point && event.pointerType === "touch" && !held.current && readingIntent(point.root) === "press") { beginWordLookup(); lookupAt(point.root, event.clientX, event.clientY); held.current = true; } };
+  const pointerHandlers = { onPointerDown: startPress, onPointerMove: movePress, onPointerUp: release, onPointerCancel: finishPress, onPointerLeave: () => { if (press.current) finishPress(); }, onDoubleClick: (event: React.MouseEvent<HTMLDivElement>) => allowReadingSelection(event.currentTarget) };
   const recognize = async () => {
     if (!canvas.current || ocrBusy) return;
     const bookId = novel.id, number = page.number, controller = new AbortController(); ocrAbort.current = controller;
@@ -120,10 +126,12 @@ export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; p
     finally { if (ocrAbort.current === controller && current.current.book === bookId && current.current.page === number) setOcrBusy(false); }
   };
   return <div ref={host} className="pdf-page-view">
-    <div className="pdf-page-stage" style={{ height: size.height || undefined, aspectRatio: "1 / 1.414" }} data-page={page.number} data-rendered={!rendering && !error}>
+    <div ref={scrollHost} className="pdf-page-scroll" aria-label="PDF page viewport">
+    <div className="pdf-page-stage" style={{ width: size.width || "100%", height: size.height || undefined, aspectRatio: "1 / 1.414" }} data-page={page.number} data-rendered={!rendering && !error}>
       <div ref={surface} className="pdf-canvas" />
       <div ref={textHost} className="pdf-text-layer" onClick={lookup} {...pointerHandlers} />
       {!hasText && page.ocr && <div ref={ocrHost} className="pdf-ocr-layer" onClick={lookup} {...pointerHandlers}>{page.ocr.words.map((word, index) => <span key={index} data-context-start={ocrModel.offsets[index]} style={{ left: `${word.x / page.ocr!.width * 100}%`, top: `${word.y / page.ocr!.height * 100}%`, width: `${word.width / page.ocr!.width * 100}%`, height: `${word.height / page.ocr!.height * 100}%`, fontSize: word.height / page.ocr!.height * size.height }}>{word.text} </span>)}</div>}
+    </div>
     </div>
     {rendering && !error && <p className="pdf-page-status" role="status"><LoaderCircle className="spin" size={15} />Displaying page…</p>}
     {error && <p className="pdf-page-status" role="alert">{error}</p>}

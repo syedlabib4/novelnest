@@ -51,6 +51,18 @@ export async function put(store: Store, key: IDBValidKey, value: unknown): Promi
     tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
+// A single transaction serializes updates from separate tabs as well as this one.
+export async function updateState<T>(key: string, update: (previous: T | undefined) => T): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("state", "readwrite"), store = tx.objectStore("state");
+    const request = store.get(key);
+    request.onsuccess = () => {
+      try { store.put(update(request.result), key); } catch { tx.abort(); }
+    };
+    tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("Couldn’t save reading time."));
+  });
+}
 export async function remove(store: Store, key: IDBValidKey): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {

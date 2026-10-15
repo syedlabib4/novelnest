@@ -1,6 +1,6 @@
 export type Theme = "sepia" | "pink" | "dark";
-export interface Preferences { theme: Theme; fontSize: number; lineHeight: number; font: "serif" | "sans"; onlineLookup: boolean; aiLookup: boolean }
-export const defaultPreferences: Preferences = { theme: "sepia", fontSize: 20, lineHeight: 1.9, font: "serif", onlineLookup: true, aiLookup: true };
+export interface Preferences { theme: Theme; fontSize: number; lineHeight: number; font: "serif" | "sans"; onlineLookup: boolean; aiLookup: boolean; pdfZoom: number }
+export const defaultPreferences: Preferences = { theme: "sepia", fontSize: 20, lineHeight: 1.9, font: "serif", onlineLookup: true, aiLookup: true, pdfZoom: 1 };
 export interface Novel {
   id: string; title: string; filename: string; size: number;
   pageCount: number; currentPage: number; scroll: number; addedAt: string;

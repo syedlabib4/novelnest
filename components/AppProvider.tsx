@@ -45,7 +45,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshVocabulary().catch(e => toast(storageError(e)));
     try {
       const value = JSON.parse(localStorage.getItem("novelnest-preferences") || "null");
-      if (value) setPreferencesState({ theme: ["sepia", "pink", "dark"].includes(value.theme) ? value.theme : defaultPreferences.theme, fontSize: Math.max(16, Math.min(30, Number(value.fontSize) || 20)), lineHeight: Math.max(1.5, Math.min(2.3, Number(value.lineHeight) || 1.9)), font: value.font === "sans" ? "sans" : "serif", onlineLookup: value.onlineLookup !== false, aiLookup: value.aiLookup !== false });
+      if (value) setPreferencesState({ theme: ["sepia", "pink", "dark"].includes(value.theme) ? value.theme : defaultPreferences.theme, fontSize: Math.max(16, Math.min(30, Number(value.fontSize) || 20)), lineHeight: Math.max(1.5, Math.min(2.3, Number(value.lineHeight) || 1.9)), font: value.font === "sans" ? "sans" : "serif", onlineLookup: value.onlineLookup !== false, aiLookup: value.aiLookup !== false, pdfZoom: Math.max(.75, Math.min(3, Number(value.pdfZoom) || 1)) });
     } catch { /* Defaults remain usable if preferences were corrupted. */ }
     void ensureDictionary(setDictionary).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) }));
     setOnline(navigator.onLine);

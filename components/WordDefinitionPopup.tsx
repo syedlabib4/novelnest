@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bookmark, BookmarkCheck, LoaderCircle, PencilLine, Search, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, Copy, LoaderCircle, PencilLine, Search, X } from "lucide-react";
 import { lookup } from "@/lib/dictionary";
 import { get, put, storageError } from "@/lib/storage";
 import { normalizeWord } from "@/lib/words";
@@ -18,6 +18,7 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
   const [meaning, setMeaning] = useState<Meaning | null>(null), [saved, setSaved] = useState<Vocabulary | undefined>(), [saving, setSaving] = useState(false), [editing, setEditing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number; below: boolean; arrow: number } | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(false), [onlineError, setOnlineError] = useState("");
   const [onlineStage, setOnlineStage] = useState("");
@@ -85,10 +86,14 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
     if (!meaning) return; setSaving(true);
     try { const value = { ...meaning, note: "", savedAt: new Date().toISOString() }; await put("vocabulary", meaning.word, value); setSaved(value); await refreshVocabulary(); toast(`“${meaning.word}” is tucked into your vocabulary.`); } catch (error) { toast(storageError(error)); } finally { setSaving(false); }
   };
+  const copyWord = async () => {
+    try { await navigator.clipboard.writeText(anchor.word); setCopied(true); }
+    catch { toast("Couldn’t copy. Hold the word and use Copy in the selection menu."); }
+  };
   if (editing && meaning) return <WordEditor meaning={meaning} existing={saved} onClose={onClose} onSaved={onClose} />;
   const saveButton = <button className={saved ? "saved-button" : ""} disabled={!!saved || saving || !meaning?.definition} onClick={() => void save()}>{saved ? <BookmarkCheck size={17} /> : <Bookmark size={17} />}{saved ? "Word saved" : saving ? "Saving…" : "Save word"}</button>;
   return <div ref={card} className={`word-popup ${position?.below ? "below" : "above"}`} role="dialog" aria-label={`Meaning of ${anchor.word}`} style={{ top: position?.top ?? 0, left: position?.left ?? 12, visibility: position ? "visible" : "hidden", "--arrow-left": `${position?.arrow ?? 40}px` } as React.CSSProperties}>
-    <div className="word-popup-titlebar"><div><span className="eyebrow">YOUR READING COMPANION</span><h2>{meaning?.word ?? anchor.word}</h2></div><button className="icon-button" aria-label="Close definition" onClick={onClose}><X size={20} /></button></div>
+    <div className="word-popup-titlebar"><div><span className="eyebrow">YOUR READING COMPANION</span><h2>{meaning?.word ?? anchor.word}</h2></div><div className="word-title-actions"><button className="copy-word-button" aria-label="Copy word" onClick={() => void copyWord()}><Copy size={14} />{copied ? "Copied" : "Copy"}</button><button className="icon-button" aria-label="Close definition" onClick={onClose}><X size={20} /></button></div></div>
     <div className="word-popup-body">
       {!meaning ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={17} />Finding its meaning…</div> : <>
         <section className="meaning-card word-meaning-section" aria-label="Word Meaning">

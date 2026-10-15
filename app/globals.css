@@ -550,6 +550,11 @@ body:has(.reader-layout.page-transitions) { transition:background-color 260ms ea
   .reader-focus-toggle>span { display:none; }
 }
 .reader-footer .reader-footer-inner { padding:0; min-height:0; }
+@media(min-width:851px) {
+  .reader-layout { --reader-width:calc(100% - 24px); }
+  .reader-layout>.reading-paper { width:var(--reader-width); max-width:none; padding-inline:0; }
+  .reader-layout>:is(.reading-topline,.reader-tools,.reader-extras) { width:var(--reader-width); max-width:none; }
+}
 @media(max-width:640px) {
   .reader-layout { padding-top:65px; }
   .reader-layout.reader-focus { padding-top:0; }

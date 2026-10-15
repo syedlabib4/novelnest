@@ -9,8 +9,10 @@ test("focus mode frees the viewport and preserves page navigation and dialogs", 
   await expect(page.locator(".reader-header")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.locator(".reader-footer")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const paper = await page.locator(".reading-paper").boundingBox();
+  expect(paper!.width).toBeGreaterThan(1300);
+  expect((await page.locator(".pdf-page-stage").boundingBox())!.width).toBeGreaterThan(1300);
   const controls = await page.locator(".reader-footer").boundingBox();
-  expect(controls!.x).toBeGreaterThan(paper!.x + paper!.width);
+  expect(controls!.x).toBeGreaterThan(1366 * .85);
   await page.screenshot({ path: "artifacts/reader-corner-controls-laptop.png" });
   await page.getByRole("button", { name: "Enter focus mode" }).click();
   await expect(page.locator(".reader-header")).toBeHidden();

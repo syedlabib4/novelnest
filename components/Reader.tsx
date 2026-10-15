@@ -15,8 +15,9 @@ import { PdfPage } from "./PdfPage";
 import { contextAt, endsSentence, extendPageContext } from "@/lib/context";
 import { PassageExplanation } from "./PassageExplanation";
 import { SelectionActions } from "./SelectionActions";
-import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent } from "@/lib/reader-interaction";
+import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent, selectReadingWord } from "@/lib/reader-interaction";
 import { useReadingClock } from "./useReadingClock";
+import { ReadingAtmosphere } from "./ReadingAtmosphere";
 
 export function Reader() {
   const { novel, setNovel, loaded, choosePdf, preferences, setPreferences, showSettings, toast } = useApp();
@@ -146,6 +147,7 @@ export function Reader() {
     skipClick.current = false;
     if (!highlightMode) beginReadingPress(event.currentTarget);
     const point = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    const touch = event.pointerType === "touch";
     press.current = point;
     hold.current = setTimeout(() => {
       if (press.current !== point) return;
@@ -153,7 +155,7 @@ export function Reader() {
       if (highlightMode) selectWord(point.x, point.y);
       else {
         const hit = content.current && hitWord(content.current, point.x, point.y);
-        if (hit) { allowReadingSelection(content.current); const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(hit.range); }
+        if (hit && content.current) selectReadingWord(content.current, hit.range, touch);
       }
     }, 450);
   };
@@ -217,7 +219,7 @@ export function Reader() {
   const highlights = annotations.filter((item): item is PassageHighlight => item.kind === "highlight" && item.page === pageNumber);
   if (!loaded) return <div className="reader-loading"><LoaderCircle className="spin" /><p>Finding your place in the story…</p></div>;
   if (!novel) return <div className="reader-empty"><Brand /><BookOpen size={54} strokeWidth={1} /><h1>A story is waiting for you.</h1><p>Upload a novel to settle into your reading corner.</p><button className="button primary" onClick={choosePdf}>Choose a PDF<ArrowRight size={17} /></button><Link className="text-button" href="/">Back to your library</Link></div>;
-  return <div className="reader-layout"><header className="reader-header"><Link href="/" className="reader-back" aria-label="Back to library"><ChevronLeft size={20} /><span>My library</span></Link><div className="reader-title"><BookOpen size={16} /><span>{novel.title}</span></div><div className="reader-header-actions"><Link className="icon-button" href="/vocabulary/" aria-label="Open vocabulary"><NotebookPen size={20} /></Link><button className="icon-button" aria-label="Reading settings" onClick={showSettings}><Settings2 size={20} /></button></div></header>
+  return <div className={`reader-layout ${preferences.pageTransitions ? "page-transitions" : ""}`}><ReadingAtmosphere mode={preferences.readingAmbience} theme={preferences.theme} /><header className="reader-header"><Link href="/" className="reader-back" aria-label="Back to library"><ChevronLeft size={20} /><span>My library</span></Link><div className="reader-title"><BookOpen size={16} /><span>{novel.title}</span></div><div className="reader-header-actions"><Link className="icon-button" href="/vocabulary/" aria-label="Open vocabulary"><NotebookPen size={20} /></Link><button className="icon-button" aria-label="Reading settings" onClick={showSettings}><Settings2 size={20} /></button></div></header>
     <div className="reading-topline"><span><span className="status-dot ready" />YOUR QUIET READING TIME</span><button className="text-button" onClick={() => { setJump(String(novel.currentPage)); setNavigation(true); }}><List size={15} />Page {novel.currentPage} of {novel.pageCount}</button></div>
     <div className="reader-tools" role="group" aria-label="Reading tools"><button className={`reader-tool ${pageBookmark ? "selected" : ""}`} aria-label={pageBookmark ? "Remove page bookmark" : "Bookmark page"} aria-pressed={!!pageBookmark} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => void toggleBookmark()}>{pageBookmark ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{pageBookmark ? "Bookmarked" : "Bookmark page"}</button><button className={`reader-tool ${highlightMode ? "selected" : ""}`} aria-pressed={highlightMode} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => { closeDefinition(); if (highlightMode) cancelHighlight(); else setHighlightMode(true); }}><Highlighter size={16} />Highlight passage</button><button className="reader-tool" disabled={annotationBook !== novel.id} onClick={() => { closeDefinition(); cancelHighlight(); setSavedOpen(true); }}><List size={16} />Saved places<span className="saved-count">{annotations.length}</span></button></div>
     {highlightMode && <div className="highlight-bar"><p role="status">{highlightComplete ? "Passage selected. Choose a color and save." : highlightStart ? "First word chosen. Now tap the last word." : "Tap the first word of your passage."}</p><div className="highlight-controls"><div className="highlight-colors" role="group" aria-label="Highlight color">{(["yellow", "pink", "green"] as const).map(color => <button key={color} className={`highlight-swatch ${color}`} aria-label={`${color} highlight`} aria-pressed={highlightColor === color} onClick={() => { setHighlightColor(color); setDraft(previous => previous && { ...previous, color }); }} />)}</div><button className="text-button" disabled={savingPassage} onClick={cancelHighlight}>Cancel</button><button className="text-button" disabled={!highlightComplete || !draft} onClick={() => { if (draft && page) setSelectedPassage(passageQuote(page.paragraphs, draft.start, draft.end)); }}>Explain selected lines</button><button className="button primary" disabled={!highlightComplete || savingPassage} onClick={() => void saveHighlight()}>{savingPassage ? "Saving…" : "Save highlight"}</button></div></div>}

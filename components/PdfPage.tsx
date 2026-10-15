@@ -7,7 +7,7 @@ import type { WordAnchor } from "./WordDefinitionPopup";
 import { saveOcrPage } from "@/lib/storage";
 import { contextAt, pdfContextText } from "@/lib/context";
 import { selectionText, wordSelectionAt } from "@/lib/reader-selection";
-import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent } from "@/lib/reader-interaction";
+import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent, selectReadingWord } from "@/lib/reader-interaction";
 
 export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: Novel; page: ReadingPage; zoom: number; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
   const host = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), textHost = useRef<HTMLDivElement>(null);
@@ -91,11 +91,12 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: No
   const startPress = (event: React.PointerEvent<HTMLDivElement>) => {
     finishPress(); held.current = false; if (event.button === 2) { allowReadingSelection(event.currentTarget); return; } if (!event.isPrimary || event.button !== 0) return;
     beginReadingPress(event.currentTarget);
+    const touch = event.pointerType === "touch";
     const point = { x: event.clientX, y: event.clientY, root: event.currentTarget }; press.current = point;
     hold.current = setTimeout(() => {
       if (press.current !== point) return;
       const hit = wordSelectionAt(point.root, point.x, point.y);
-      if (hit) { held.current = true; allowReadingSelection(point.root); const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(hit.range); }
+      if (hit) { held.current = true; selectReadingWord(point.root, hit.range, touch); }
     }, 450);
   };
   const movePress = (event: React.PointerEvent<HTMLDivElement>) => { const point = press.current; if (point && Math.hypot(event.clientX - point.x, event.clientY - point.y) > 10) { if (event.pointerType !== "touch") allowReadingSelection(point.root); finishPress(); } };

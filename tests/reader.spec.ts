@@ -3,20 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-async function wordPoint(page: Page, word: string) {
-  const paragraph = page.locator(".reading-content p").filter({ hasText: word }).first();
-  await paragraph.scrollIntoViewIfNeeded();
-  return paragraph.evaluate((el, target) => {
-    const node = el.firstChild!; const start = node.textContent!.indexOf(target);
-    const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + target.length);
-    const rect = range.getClientRects()[0]; return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }, word);
-}
-async function tapWord(page: Page, word: string) {
-  const point = await wordPoint(page, word);
-  await page.mouse.click(point.x, point.y);
-  return page.getByRole("dialog", { name: `Meaning of ${word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")}`, exact: true });
-}
+import { tapWord, wordPoint } from "./helpers";
 
 test("a PDF, word meanings, custom vocabulary, progress, and offline reopening work together", async ({ page, context }) => {
   const errors: string[] = []; page.on("pageerror", e => errors.push(e.message));
@@ -27,13 +14,13 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
   await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   await expect(page).toHaveURL(/\/reader\/$/);
   await expect(page.locator(".reading-content")).toContainText("universally acknowledged");
+  const anchorPoint = await wordPoint(page, "universally");
   let popup = await tapWord(page, "universally");
   await expect(popup).toContainText("By everyone or in all cases.");
   await expect(popup).toContainText("ROMAN URDU");
-  const anchorBounds = await page.locator(".reading-content p").first().boundingBox();
   const popupBounds = await popup.boundingBox();
   expect(popupBounds!.x).toBeGreaterThanOrEqual(0); expect(popupBounds!.x + popupBounds!.width).toBeLessThanOrEqual(1440);
-  expect(popupBounds!.y).toBeLessThan(anchorBounds!.y + anchorBounds!.height);
+  expect(popupBounds!.y > anchorPoint.y || popupBounds!.y + popupBounds!.height < anchorPoint.y).toBe(true);
   await popup.getByRole("button", { name: "Save word", exact: true }).click();
   await expect(popup.getByRole("button", { name: "Word saved" })).toBeDisabled();
   await page.screenshot({ path: "artifacts/reader-definition.png", fullPage: false });
@@ -82,16 +69,14 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
   await page.getByRole("link", { name: "Continue reading" }).click();
   await expect(page.locator(".page-location>span")).toHaveText("2 / 3");
   await context.setOffline(false);
-  // Corrupted and scanned replacements leave the existing novel untouched.
+  // Failed imports leave every existing novel untouched.
   await page.getByRole("link", { name: "Back to library" }).click();
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 broken") });
-  await page.getByRole("button", { name: "Replace novel", exact: true }).last().click();
   await expect(page.getByRole("heading", { name: "We couldn’t open that novel" })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await expect(page.locator(".book-details").getByRole("heading", { name: "Pride and Prejudice", exact: true })).toBeVisible();
   const scan = await PDFDocument.create(); scan.addPage();
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from(await scan.save()) });
-  await page.getByRole("button", { name: "Replace novel", exact: true }).last().click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("scanned PDF"); await page.getByRole("button", { name: "Close dialog" }).click();
   await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Clear all local data" }).click(); await page.getByRole("button", { name: "Clear all data", exact: true }).click();
@@ -185,9 +170,9 @@ test("dictionary upgrades preserve reading data and resolve the reported words o
   // Simulate a previously installed dictionary with the known gaps, keeping the
   // real PDF, reading position, and vocabulary created through the UI.
   const bookId=await page.evaluate(async()=>{
-    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open("novelnest",1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-    const book=await new Promise<{id:string}>((resolve,reject)=>{const r=db.transaction("state").objectStore("state").get("novel");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-    await new Promise<void>((resolve,reject)=>{const tx=db.transaction(["state","dictionary"],"readwrite");tx.objectStore("state").put({version:"webster-418eaa909665",count:85948},"dictionary-ready");for(const letter of ["b","c","e","t","_forms"]){tx.objectStore("dictionary").delete(letter);tx.objectStore("state").put("legacy",`shard-${letter}`);}tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();return book.id;
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open("novelnest");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    const bookId=await new Promise<string>((resolve,reject)=>{const r=db.transaction("state").objectStore("state").get("active-book");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    await new Promise<void>((resolve,reject)=>{const tx=db.transaction(["state","dictionary"],"readwrite");tx.objectStore("state").put({version:"webster-418eaa909665",count:85948},"dictionary-ready");for(const letter of ["b","c","e","t","_forms"]){tx.objectStore("dictionary").delete(letter);tx.objectStore("state").put("legacy",`shard-${letter}`);}tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();return bookId;
   });
   await page.reload();await expect(page.locator(".page-location>span")).toHaveText("2 / 3");
   await page.getByRole("button",{name:"Reading settings"}).click();await expect(page.getByText("199,817 offline dictionary entries")).toBeVisible({timeout:90000});await page.getByRole("button",{name:"Close dialog"}).click();
@@ -198,7 +183,7 @@ test("dictionary upgrades preserve reading data and resolve the reported words o
     if(word==="went")await expect(definition).toContainText("From “go”");await page.keyboard.press("Escape");
   }
   expect(externalRequests).toBe(0);
-  const persistedId=await page.evaluate(async()=>{const db=await new Promise<IDBDatabase>(resolve=>{const r=indexedDB.open("novelnest",1);r.onsuccess=()=>resolve(r.result);});return new Promise<string>(resolve=>{const r=db.transaction("state").objectStore("state").get("novel");r.onsuccess=()=>{db.close();resolve(r.result.id);};});});expect(persistedId).toBe(bookId);
+  const persistedId=await page.evaluate(async()=>{const db=await new Promise<IDBDatabase>(resolve=>{const r=indexedDB.open("novelnest");r.onsuccess=()=>resolve(r.result);});return new Promise<string>(resolve=>{const r=db.transaction("state").objectStore("state").get("active-book");r.onsuccess=()=>{db.close();resolve(r.result);};});});expect(persistedId).toBe(bookId);
   await page.getByRole("link",{name:"Open vocabulary"}).click();await expect(page.getByRole("heading",{name:"universally",exact:true})).toBeVisible();
 });
 

@@ -51,9 +51,9 @@ export async function lookupOnline(value: string, signal: AbortSignal): Promise<
   } finally { clearTimeout(timeout); signal.removeEventListener("abort", cancel); }
 }
 
-export async function lookupGemini(value: string, signal: AbortSignal): Promise<Meaning | null> {
+export async function lookupGemini(value: string, signal: AbortSignal, purpose: "dictionary" | "simple" = "dictionary"): Promise<Meaning | null> {
   const word = normalizeWord(value);
-  const response = await fetch("/api/meaning", { method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(14000)]), credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word }) });
+  const response = await fetch("/api/meaning", { method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(14000)]), credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word, ...(purpose === "simple" ? { purpose } : {}) }) });
   if (!response.headers.get("content-type")?.includes("application/json")) throw new OnlineDictionaryError("Gemini is unavailable here. Your offline dictionary still works.");
   const result = await response.json();
   if (!response.ok) throw new OnlineDictionaryError(typeof result.error === "string" ? result.error : "Gemini couldn’t look up this word. Please try again later.");

@@ -16,7 +16,22 @@ test("Gemini endpoint validates requests and never exposes its secret", async ()
   assert.equal((await defineWord(request("economy"),{})).status,503);
   assert.equal((await defineWord(request("x".repeat(81)),{GEMINI_API_KEY:"test-secret"})).status,400);
   assert.equal((await defineWord(request("economy",{headers:{"Content-Type":"application/json",Origin:"https://other.test"}}),{GEMINI_API_KEY:"test-secret"})).status,403);
+  assert.equal((await defineWord(request("economy",{body:JSON.stringify({word:"economy",purpose:"unsupported"})}),{GEMINI_API_KEY:"test-secret"})).status,400);
   assert.equal((await defineWord(new Request("https://novelnest.test/api/meaning"),{})).status,405);
+});
+
+test("explicit Gemini help requests ask for easy English, an example, and Roman Urdu", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      const data = JSON.parse(options.body), prompt = data.systemInstruction.parts[0].text;
+      assert.match(prompt, /very easy everyday English/); assert.match(prompt, /example sentence/); assert.match(prompt, /Roman Urdu/);
+      assert.deepEqual(JSON.parse(data.contents[0].parts[0].text), { word: "economy" });
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: true, definition: "How people make and spend money.", romanUrdu: "Logon ka paisa kamane aur kharch karne ka nizaam." }) }] } }] });
+    };
+    const result = await defineWord(request("economy", { body: JSON.stringify({ word: "economy", purpose: "simple" }) }), { GEMINI_API_KEY: "test-secret" });
+    assert.equal(result.status, 200); assert.match((await result.json()).definition, /money/);
+  } finally { globalThis.fetch = original; }
 });
 test("Gemini success is parsed as bilingual JSON, and quota errors are safe", async () => {
   const original=globalThis.fetch;

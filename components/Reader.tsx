@@ -1,24 +1,28 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "./Link";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronLeft, ChevronRight, Fingerprint, Home, List, LoaderCircle, NotebookPen, Search, Settings2, Type, X } from "lucide-react";
+import { ArrowRight, Bookmark, BookmarkCheck, BookOpen, ChevronLeft, ChevronRight, Fingerprint, Highlighter, List, LoaderCircle, NotebookPen, Search, Settings2 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { Brand } from "./Shell";
 import { Dialog } from "./Dialog";
 import { WordDefinitionPopup, type WordAnchor } from "./WordDefinitionPopup";
-import { getPage, savePosition, storageError } from "@/lib/storage";
-import type { ReadingPage } from "@/lib/types";
-import { wordAt } from "@/lib/words";
+import { bookAnnotations, getPage, remove, saveAnnotation, savePosition, storageError } from "@/lib/storage";
+import type { Annotation, HighlightColor, PassageHighlight, ReadingPage, TextPoint } from "@/lib/types";
+import { comparePoints, hitWord, passageQuote } from "@/lib/passages";
+import { ReadingText, type HighlightDraft } from "./ReadingText";
+import { SavedPassages } from "./SavedPassages";
 
-interface CaretDocument {
-  caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-  caretRangeFromPoint?: (x: number, y: number) => Range | null;
-}
 export function Reader() {
-  const { novel, setNovel, loaded, choosePdf, preferences, setPreferences, showSettings, dictionary, toast } = useApp();
+  const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
   const [page, setPage] = useState<ReadingPage | null>(null), [error, setError] = useState("");
   const [anchor, setAnchor] = useState<WordAnchor | null>(null), [navigation, setNavigation] = useState(false), [jump, setJump] = useState("1"), [search, setSearch] = useState("");
   const [keyboardWord, setKeyboardWord] = useState("");
+  const [annotations, setAnnotations] = useState<Annotation[]>([]), [annotationBook, setAnnotationBook] = useState<string | null>(null);
+  const [savedOpen, setSavedOpen] = useState(false), [savingPassage, setSavingPassage] = useState(false);
+  const [highlightMode, setHighlightMode] = useState(false), [highlightColor, setHighlightColor] = useState<HighlightColor>("yellow");
+  const [highlightStart, setHighlightStart] = useState<{ start: TextPoint; end: TextPoint } | null>(null);
+  const [draft, setDraft] = useState<HighlightDraft | null>(null), [highlightComplete, setHighlightComplete] = useState(false);
+  const [destination, setDestination] = useState<Annotation | null>(null);
   const content = useRef<HTMLDivElement>(null), lookupInput = useRef<HTMLInputElement>(null), token = useRef(0);
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const press = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -29,6 +33,22 @@ export function Reader() {
     CSS.highlights?.delete("reader-word");
   }, []);
   const pageNumber = novel?.currentPage, bookId = novel?.id;
+  const cancelHighlight = useCallback(() => { setHighlightMode(false); setHighlightStart(null); setDraft(null); setHighlightComplete(false); }, []);
+  useEffect(() => {
+    let active = true; setAnnotations([]); setAnnotationBook(null); setSavedOpen(false);
+    if (bookId) void bookAnnotations(bookId).then(value => { if (active) { setAnnotations(value); setAnnotationBook(bookId); } }).catch(e => { if (active) toast(storageError(e)); });
+    return () => { active = false; };
+  }, [bookId, toast]);
+  useEffect(() => { cancelHighlight(); }, [bookId, pageNumber, cancelHighlight]);
+  useEffect(() => {
+    if (!destination || !page || page.number !== destination.page || bookId !== destination.bookId) return;
+    const frame = requestAnimationFrame(() => {
+      if (destination.kind === "bookmark") window.scrollTo({ top: destination.scroll, behavior: "instant" });
+      else content.current?.querySelector(`[data-highlight-ids~="${destination.id}"]`)?.scrollIntoView({ block: "center", behavior: "instant" });
+      setDestination(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [destination, page, bookId]);
   useEffect(() => () => {
     clearTimeout(hold.current); press.current = null;
     CSS.highlights?.delete("reader-word");
@@ -36,7 +56,7 @@ export function Reader() {
   useEffect(() => {
     let active = true; setPage(null); setError(""); closeDefinition();
     if (!bookId || !pageNumber) return;
-    getPage(pageNumber).then(value => {
+    getPage(bookId, pageNumber).then(value => {
       if (!active) return;
       if (!value) throw new Error("This page couldn’t be found on your device. Please import the PDF again.");
       setPage(value);
@@ -62,26 +82,30 @@ export function Reader() {
   }, [setNovel, toast, closeDefinition]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).matches("input, textarea, select, button, a") || navigation || anchor) return;
+      if (e.key === "Escape" && highlightMode) { cancelHighlight(); return; }
+      if ((e.target as HTMLElement).closest("input, textarea, select, button, a, [role=dialog]") || navigation || anchor || savedOpen) return;
       if (e.key === "ArrowRight") go((current.current?.currentPage ?? 0) + 1);
       if (e.key === "ArrowLeft") go((current.current?.currentPage ?? 0) - 1);
     }; window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
-  }, [go, navigation, anchor]);
+  }, [go, navigation, anchor, savedOpen, highlightMode, cancelHighlight]);
   const selectWord = (x: number, y: number) => {
-    const doc = document as CaretDocument;
-    const point = doc.caretPositionFromPoint?.(x, y);
-    const fallback = !point ? doc.caretRangeFromPoint?.(x, y) : null;
-    const node = point?.offsetNode ?? fallback?.startContainer, offset = point?.offset ?? fallback?.startOffset;
-    if (!node || node.nodeType !== Node.TEXT_NODE || offset === undefined || !content.current?.contains(node)) return;
-    const match = wordAt(node.textContent ?? "", offset); if (!match) return;
-    const range = document.createRange(); range.setStart(node, match.start); range.setEnd(node, match.end);
-    const rects = Array.from(range.getClientRects());
-    const rect = rects.find(r => y >= r.top - 3 && y <= r.bottom + 3 && x >= r.left - 4 && x <= r.right + 4);
-    if (!rect) return;
+    const hit = content.current && hitWord(content.current, x, y);
+    if (!hit || savingPassage) return;
+    const { range, rect } = hit;
+    if (highlightMode) {
+      window.getSelection()?.removeAllRanges();
+      if (!highlightStart) { setHighlightStart({ start: hit.start, end: hit.end }); setDraft({ start: hit.start, end: hit.end, color: highlightColor }); }
+      else {
+        const forward = comparePoints(highlightStart.start, hit.start) <= 0;
+        setDraft({ start: forward ? highlightStart.start : hit.start, end: forward ? hit.end : highlightStart.end, color: highlightColor });
+        setHighlightComplete(true);
+      }
+      return;
+    }
     // A painted highlight never activates the browser's selection toolbar.
     window.getSelection()?.removeAllRanges();
     if (CSS.highlights && typeof Highlight !== "undefined") CSS.highlights.set("reader-word", new Highlight(range));
-    setAnchor({ word: match.word, rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }, scrollY: window.scrollY, token: ++token.current });
+    setAnchor({ word: hit.word, rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }, scrollY: window.scrollY, token: ++token.current });
   };
   const cancelPress = () => {
     clearTimeout(hold.current); press.current = null; skipClick.current = true;
@@ -116,22 +140,50 @@ export function Reader() {
   };
   const lookupTyped = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault(); const value = keyboardWord.trim(); if (!value) return;
+    cancelHighlight();
     const rect = lookupInput.current!.getBoundingClientRect();
     setAnchor({ word: value, rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }, scrollY: window.scrollY, token: ++token.current });
   };
+  const pageBookmark = annotations.find(item => item.kind === "bookmark" && item.page === pageNumber);
+  const toggleBookmark = async () => {
+    if (!novel || !page || savingPassage || annotationBook !== novel.id) return;
+    setSavingPassage(true);
+    try {
+      if (pageBookmark) { await remove("annotations", pageBookmark.id); setAnnotations(previous => previous.filter(item => item.id !== pageBookmark.id)); toast("Bookmark removed."); }
+      else {
+        const bookmark: Annotation = { id: `bookmark:${novel.id}:${page.number}`, bookId: novel.id, page: page.number, kind: "bookmark", scroll: window.scrollY, quote: page.paragraphs.find(text => text.length > 60)?.slice(0, 220) ?? page.paragraphs[0] ?? "", createdAt: new Date().toISOString() };
+        await saveAnnotation(bookmark); setAnnotations(previous => [...previous, bookmark].sort((a, b) => a.page - b.page)); toast("Page bookmarked. Your place is safe.");
+      }
+    } catch (e) { toast(storageError(e)); } finally { setSavingPassage(false); }
+  };
+  const saveHighlight = async () => {
+    if (!novel || !page || !draft || !highlightComplete || savingPassage) return;
+    setSavingPassage(true);
+    const highlight: Annotation = { ...draft, id: crypto.randomUUID(), bookId: novel.id, page: page.number, kind: "highlight", quote: passageQuote(page.paragraphs, draft.start, draft.end), createdAt: new Date().toISOString() };
+    try { await saveAnnotation(highlight); setAnnotations(previous => [...previous, highlight]); cancelHighlight(); toast("Passage highlighted. Saved for offline reading."); }
+    catch (e) { toast(storageError(e)); } finally { setSavingPassage(false); }
+  };
+  const removePassage = async (item: Annotation) => {
+    try { await remove("annotations", item.id); setAnnotations(previous => previous.filter(value => value.id !== item.id)); }
+    catch (e) { toast(storageError(e)); }
+  };
+  const highlights = annotations.filter((item): item is PassageHighlight => item.kind === "highlight" && item.page === pageNumber);
   if (!loaded) return <div className="reader-loading"><LoaderCircle className="spin" /><p>Finding your place in the story…</p></div>;
   if (!novel) return <div className="reader-empty"><Brand /><BookOpen size={54} strokeWidth={1} /><h1>A story is waiting for you.</h1><p>Upload a novel to settle into your reading corner.</p><button className="button primary" onClick={choosePdf}>Choose a PDF<ArrowRight size={17} /></button><Link className="text-button" href="/">Back to your library</Link></div>;
   return <div className="reader-layout"><header className="reader-header"><Link href="/" className="reader-back" aria-label="Back to library"><ChevronLeft size={20} /><span>My library</span></Link><div className="reader-title"><BookOpen size={16} /><span>{novel.title}</span></div><div className="reader-header-actions"><Link className="icon-button" href="/vocabulary/" aria-label="Open vocabulary"><NotebookPen size={20} /></Link><button className="icon-button" aria-label="Reading settings" onClick={showSettings}><Settings2 size={20} /></button></div></header>
     <div className="reading-topline"><span><span className="status-dot ready" />YOUR QUIET READING TIME</span><button className="text-button" onClick={() => { setJump(String(novel.currentPage)); setNavigation(true); }}><List size={15} />Page {novel.currentPage} of {novel.pageCount}</button></div>
+    <div className="reader-tools" role="group" aria-label="Reading tools"><button className={`reader-tool ${pageBookmark ? "selected" : ""}`} aria-label={pageBookmark ? "Remove page bookmark" : "Bookmark page"} aria-pressed={!!pageBookmark} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => void toggleBookmark()}>{pageBookmark ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{pageBookmark ? "Bookmarked" : "Bookmark page"}</button><button className={`reader-tool ${highlightMode ? "selected" : ""}`} aria-pressed={highlightMode} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => { closeDefinition(); if (highlightMode) cancelHighlight(); else setHighlightMode(true); }}><Highlighter size={16} />Highlight passage</button><button className="reader-tool" disabled={annotationBook !== novel.id} onClick={() => { closeDefinition(); cancelHighlight(); setSavedOpen(true); }}><List size={16} />Saved places<span className="saved-count">{annotations.length}</span></button></div>
+    {highlightMode && <div className="highlight-bar"><p role="status">{highlightComplete ? "Passage selected. Choose a color and save." : highlightStart ? "First word chosen. Now tap the last word." : "Tap the first word of your passage."}</p><div className="highlight-controls"><div className="highlight-colors" role="group" aria-label="Highlight color">{(["yellow", "pink", "green"] as const).map(color => <button key={color} className={`highlight-swatch ${color}`} aria-label={`${color} highlight`} aria-pressed={highlightColor === color} onClick={() => { setHighlightColor(color); setDraft(previous => previous && { ...previous, color }); }} />)}</div><button className="text-button" disabled={savingPassage} onClick={cancelHighlight}>Cancel</button><button className="button primary" disabled={!highlightComplete || savingPassage} onClick={() => void saveHighlight()}>{savingPassage ? "Saving…" : "Save highlight"}</button></div></div>}
     <div className="reading-paper"><div className="reading-book-title">{novel.title}</div><div className="reading-ornament"><span />✦<span /></div>
       {error ? <div className="reader-page-error" role="alert"><p>{error}</p><button className="button secondary" onClick={choosePdf}>Import again</button></div> : !page ? <div className="reader-loading"><LoaderCircle className="spin" /><p>Turning the page…</p></div> : page.paragraphs.length ? <div ref={content} className={`reading-content ${preferences.font}`} style={{ fontSize: `${preferences.fontSize}px`, lineHeight: preferences.lineHeight }} onPointerDown={startPress} onPointerMove={movePress} onPointerUp={finishPress} onPointerCancel={cancelPress} onPointerLeave={leavePress} onClick={showWord} onContextMenu={showHeldWord} onDoubleClick={e => e.preventDefault()} onDragStart={e => e.preventDefault()}>
-        {page.paragraphs.map((text, i) => /^(chapter|part|book)\s+([ivxlcdm]+|\d+)\b/i.test(text) && text.length < 100 ? <h2 key={i}>{text}</h2> : <p key={i}>{text}</p>)}
+        <ReadingText paragraphs={page.paragraphs} highlights={highlights} draft={draft} />
       </div> : <div className="blank-page"><BookOpen size={30} /><p>This page has no selectable text.</p><span>It may be an illustration or a scanned page. Continue to the next page.</span></div>}
       <div className="printed-page-number">{novel.currentPage}</div>
     </div>
     <div className="reader-extras"><span><Fingerprint size={17} />Tap or hold any word. Stay in the story.</span><form className="inline-lookup" onSubmit={lookupTyped}><Search size={15} /><input ref={lookupInput} aria-label="Look up a word" placeholder="Or look up a word…" value={keyboardWord} maxLength={80} onChange={e => setKeyboardWord(e.target.value)} /><button className="icon-button" type="submit" aria-label="Find meaning"><ArrowRight size={16} /></button></form></div>
     <footer className="reader-footer"><div className="reader-progress"><span style={{ width: `${novel.currentPage / novel.pageCount * 100}%` }} /></div><div className="reader-footer-inner"><button className="page-turn" disabled={novel.currentPage <= 1} onClick={() => go(novel.currentPage - 1)}><ChevronLeft size={19} /><span>Previous</span></button><button className="page-location" aria-label="Go to page" onClick={() => { setJump(String(novel.currentPage)); setNavigation(true); }}><span>{novel.currentPage} <i>/ {novel.pageCount}</i></span><small>{Math.round(novel.currentPage / novel.pageCount * 100)}% THROUGH YOUR STORY</small></button><button className="page-turn" disabled={novel.currentPage >= novel.pageCount} onClick={() => go(novel.currentPage + 1)}><span>Next page</span><ChevronRight size={19} /></button></div></footer>
     {anchor && <WordDefinitionPopup key={anchor.token} anchor={anchor} onClose={closeDefinition} />}
+    {savedOpen && <SavedPassages annotations={annotations} onClose={() => setSavedOpen(false)} onRemove={removePassage} onVisit={item => { setSavedOpen(false); setDestination(item); go(item.page); }} />}
     {navigation && <Dialog title="Find your place" onClose={() => setNavigation(false)}><form onSubmit={e => { e.preventDefault(); const number = Number(jump); if (Number.isInteger(number)) go(number); }}><label className="field-label" htmlFor="page-jump">Go to page <span>1–{novel.pageCount}</span></label><div className="jump-row"><input id="page-jump" type="number" min="1" max={novel.pageCount} step="1" value={jump} onChange={e => setJump(e.target.value)} required /><button className="button primary" type="submit">Go<ArrowRight size={17} /></button></div></form>{novel.outline.length ? <div className="contents"><h3>Table of contents</h3><input aria-label="Search chapters" placeholder="Find a chapter…" value={search} onChange={e => setSearch(e.target.value)} /><div className="contents-list">{novel.outline.filter(item => item.title.toLowerCase().includes(search.toLowerCase())).map((item, index) => <button key={index} onClick={() => go(item.page)}><span>{item.title}</span><small>{item.page}</small></button>)}</div></div> : <p className="small muted">This PDF doesn’t have a table of contents. You can jump to any page above.</p>}</Dialog>}
   </div>;
 }

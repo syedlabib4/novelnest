@@ -2,13 +2,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, Download, FileText, Heart, Leaf, LoaderCircle, Monitor, Moon, ShieldCheck, Sun, Trash2, WifiOff, X } from "lucide-react";
 import { Dialog } from "./Dialog";
-import { allVocabulary, clearData, getNovel, put, saveNovel, storageError } from "@/lib/storage";
+import { activateBook, allBooks, allVocabulary, clearData, deleteBook, getNovel, put, saveNovel, storageError } from "@/lib/storage";
 import { ensureDictionary, clearDictionaryMemory } from "@/lib/dictionary";
-import { defaultPreferences, type DictionaryStatus, type Novel, type Preferences } from "@/lib/types";
+import { defaultPreferences, type BookSummary, type DictionaryStatus, type Novel, type Preferences } from "@/lib/types";
 
 type InstallEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
 type AppContext = {
   novel: Novel | null; setNovel: React.Dispatch<React.SetStateAction<Novel | null>>;
+  books: BookSummary[]; openBook: (id: string) => Promise<void>; removeBook: (id: string) => Promise<void>;
   loaded: boolean; preferences: Preferences; setPreferences: (value: Preferences) => void;
   dictionary: DictionaryStatus; retryDictionary: () => void; shellReady: boolean; online: boolean;
   vocabularyCount: number; refreshVocabulary: () => Promise<void>;
@@ -21,6 +22,7 @@ export function useApp() { const value = useContext(Context); if (!value) throw 
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [novel, setNovel] = useState<Novel | null>(null), [loaded, setLoaded] = useState(false);
+  const [books, setBooks] = useState<BookSummary[]>([]);
   const [preferences, setPreferencesState] = useState<Preferences>(defaultPreferences);
   const [dictionary, setDictionary] = useState<DictionaryStatus>({ state: "loading", progress: 0, count: 0 });
   const [shellReady, setShellReady] = useState(false), [online, setOnline] = useState(true);
@@ -28,7 +30,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [panel, setPanel] = useState<"settings" | "info" | null>(null), [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [message, setMessage] = useState("");
-  const [replacement, setReplacement] = useState<File | null>(null);
   const [upload, setUpload] = useState<{ filename: string; size: number; progress: number; label: string; saving: boolean } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
@@ -40,7 +41,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const retryDictionary = useCallback(() => { void ensureDictionary(setDictionary, true).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) })); }, []);
   useEffect(() => {
     let active = true;
-    getNovel().then(book => { if (active) setNovel(book ?? null); }).catch(e => toast(storageError(e))).finally(() => { if (active) setLoaded(true); });
+    Promise.all([getNovel(), allBooks()]).then(([book, shelf]) => { if (active) { setNovel(book ?? null); setBooks(shelf); } }).catch(e => toast(storageError(e))).finally(() => { if (active) setLoaded(true); });
     void refreshVocabulary().catch(e => toast(storageError(e)));
     try {
       const value = JSON.parse(localStorage.getItem("novelnest-preferences") || "null");
@@ -67,7 +68,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (busy.current) return;
     busy.current = true;
     const controller = new AbortController(); abortController.current = controller;
-    setUploadError(null); setReplacement(null);
+    setUploadError(null);
     setUpload({ filename: file.name, size: file.size, progress: 0, label: "Getting things ready…", saving: false });
     try {
       const { parsePdf } = await import("@/lib/pdf");
@@ -83,7 +84,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!controller.signal.aborted) setUploadError(storageError(error));
     } finally { busy.current = false; abortController.current = null; }
   };
-  const acceptFile = (file: File) => { if (busy.current) return; if (novel) setReplacement(file); else void processFile(file); };
+  const acceptFile = (file: File) => { if (!busy.current) void processFile(file); };
+  const openBook = async (id: string) => {
+    try { const book = await activateBook(id); setNovel(book); window.location.assign("/reader/"); }
+    catch (error) { toast(storageError(error)); }
+  };
+  const removeBook = async (id: string) => {
+    await deleteBook(id);
+    const [book, shelf] = await Promise.all([getNovel(), allBooks()]);
+    setNovel(book ?? null); setBooks(shelf);
+  };
   const openSample = async () => {
     try {
       const response = await fetch("/sample.pdf"); if (!response.ok) throw new Error("The sample couldn’t be opened. Try uploading your own PDF.");
@@ -99,20 +109,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setClearing(true);
     try {
       await clearData(); await put("state", "dictionary-auto-disabled", true); clearDictionaryMemory(); localStorage.removeItem("novelnest-preferences");
-      setNovel(null); setVocabularyCount(0); setPreferencesState(defaultPreferences);
+      setNovel(null); setBooks([]); setVocabularyCount(0); setPreferencesState(defaultPreferences);
       setDictionary({ state: "error", progress: 0, count: 0, error: "Dictionary removed. Download it again when you’re ready." });
       setConfirmClear(false); setPanel(null); window.location.assign("/");
     } catch (error) { toast(storageError(error)); } finally { setClearing(false); }
   };
-  return <Context.Provider value={{ novel, setNovel, loaded, preferences, setPreferences, dictionary, retryDictionary, shellReady, online, vocabularyCount, refreshVocabulary, choosePdf: () => fileInput.current?.click(), acceptFile, openSample, showSettings: () => { setConfirmClear(false); setPanel("settings"); }, showInfo: () => setPanel("info"), toast, canInstall: !!installEvent, install }}>
+  return <Context.Provider value={{ novel, setNovel, books, openBook, removeBook, loaded, preferences, setPreferences, dictionary, retryDictionary, shellReady, online, vocabularyCount, refreshVocabulary, choosePdf: () => fileInput.current?.click(), acceptFile, openSample, showSettings: () => { setConfirmClear(false); setPanel("settings"); }, showInfo: () => setPanel("info"), toast, canInstall: !!installEvent, install }}>
     {children}
     <input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf" aria-label="Choose a novel PDF" onChange={e => { const file = e.target.files?.[0]; if (file) acceptFile(file); e.target.value = ""; }} />
     {message && <div className="toast" role="status"><CheckCheck size={18} /><span>{message}</span><button aria-label="Dismiss notification" onClick={() => setMessage("")}><X size={16} /></button></div>}
-    {replacement && <Dialog title="A new chapter?" onClose={() => setReplacement(null)}>
-      <p>You have <strong>{novel?.title}</strong> on your shelf. Opening <strong>{replacement.name}</strong> will replace it and its reading progress.</p>
-      <p className="muted small">Your saved words and custom meanings will stay. The current novel is kept until the new PDF is ready.</p>
-      <div className="dialog-actions"><button className="button secondary" onClick={() => setReplacement(null)}>Keep current novel</button><button className="button primary" onClick={() => void processFile(replacement)}>Replace novel</button></div>
-    </Dialog>}
     {upload && <Dialog title="Making room for a good story" onClose={() => abortController.current?.abort()} dismissible={false}>
       <div className="file-preview"><FileText size={28} /><div><strong>{upload.filename}</strong><span>{(upload.size / 1024 / 1024).toFixed(2)} MB · PDF document</span></div></div>
       <div className="processing-label" role="status"><LoaderCircle className="spin" size={16} />{upload.label}<span>{upload.progress}%</span></div>
@@ -129,7 +134,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       <div className="license-note">English entries: WordNet 3.1 (<a href="/dictionary/WORDNET-LICENSE.txt" target="_blank" rel="noreferrer">license</a>) with supplemental Webster’s JSON from <a href="https://github.com/adambom/dictionary" target="_blank" rel="noreferrer">adambom/dictionary</a> (<a href="/dictionary/LICENSE.md" target="_blank" rel="noreferrer">MIT license</a>). Online definitions: <a href="https://dictionaryapi.dev" target="_blank" rel="noreferrer">Free Dictionary API</a>, with entry-specific source/license links. AI explanations come from Gemini and can be inaccurate. Dictionaries have omissions and sometimes dated language. Roman Urdu is available in a small set of original examples, your own meanings, and Gemini’s final fallback.</div>
     </Dialog>}
     {panel === "settings" && <Dialog title={confirmClear ? "Clear this reading corner?" : "Make yourself comfortable"} onClose={() => { if (!clearing) setPanel(null); }} dismissible={!clearing}>
-      {confirmClear ? <><p>This removes the novel, reading progress, downloaded dictionary, custom meanings, vocabulary, and preferences from this browser.</p><p className="muted small">Export your vocabulary from the notebook first. This cannot be undone.</p><div className="dialog-actions"><button className="button secondary" disabled={clearing} onClick={() => setConfirmClear(false)}>Keep my data</button><button className="button danger" disabled={clearing || dictionary.state === "loading"} onClick={() => void clear()}>{clearing ? "Clearing…" : "Clear all data"}</button></div></> : <>
+      {confirmClear ? <><p>This removes all novels, reading progress, bookmarks, highlights, downloaded dictionary, custom meanings, vocabulary, and preferences from this browser.</p><p className="muted small">Export your vocabulary from the notebook first. This cannot be undone.</p><div className="dialog-actions"><button className="button secondary" disabled={clearing} onClick={() => setConfirmClear(false)}>Keep my data</button><button className="button danger" disabled={clearing || dictionary.state === "loading"} onClick={() => void clear()}>{clearing ? "Clearing…" : "Clear all data"}</button></div></> : <>
         <p className="muted">A few small things to make reading feel like you.</p>
         <label className="field-label">Reading theme</label><div className="theme-options">{([{ key: "light", label: "Daylight", icon: Sun }, { key: "sepia", label: "Warm paper", icon: Leaf }, { key: "pink", label: "Baby pink", icon: Heart }, { key: "dark", label: "Nightfall", icon: Moon }] as const).map(({ key, label, icon: Icon }) => <button className={`theme-option ${key} ${preferences.theme === key ? "selected" : ""}`} key={key} aria-pressed={preferences.theme === key} onClick={() => setPreferences({ ...preferences, theme: key })}><Icon size={19} />{label}{preferences.theme === key && <Check size={14} />}</button>)}</div>
         <label className="field-label" htmlFor="font-size">Text size <span>{preferences.fontSize}px</span></label><input id="font-size" type="range" min="16" max="30" step="1" value={preferences.fontSize} onChange={e => setPreferences({ ...preferences, fontSize: +e.target.value })} />

@@ -7,6 +7,13 @@ export interface Novel {
   pdf: Blob; outline: { title: string; page: number }[];
 }
 export interface ReadingPage { number: number; paragraphs: string[] }
+export type BookSummary = Omit<Novel, "pdf">;
+export interface TextPoint { paragraph: number; offset: number }
+export type HighlightColor = "yellow" | "pink" | "green";
+interface SavedPassage { id: string; bookId: string; page: number; quote: string; createdAt: string }
+export interface Bookmark extends SavedPassage { kind: "bookmark"; scroll: number }
+export interface PassageHighlight extends SavedPassage { kind: "highlight"; start: TextPoint; end: TextPoint; color: HighlightColor }
+export type Annotation = Bookmark | PassageHighlight;
 export interface Meaning { word: string; definition: string; romanUrdu: string; source: "custom" | "WordNet" | "Webster’s dictionary" | "Free Dictionary API" | "Gemini AI" | "NovelNest" | "unavailable"; matchedWord?: string; attribution?: { name: string; url: string }[] }
 export interface Vocabulary extends Meaning { note: string; savedAt: string }
 export interface DictionaryStatus { state: "loading" | "ready" | "error"; progress: number; count: number; error?: string }

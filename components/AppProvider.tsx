@@ -1,0 +1,146 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Check, CheckCheck, Download, FileText, Leaf, LoaderCircle, Monitor, Moon, ShieldCheck, Sun, Trash2, WifiOff, X } from "lucide-react";
+import { Dialog } from "./Dialog";
+import { allVocabulary, clearData, getNovel, put, saveNovel, storageError } from "@/lib/storage";
+import { ensureDictionary, clearDictionaryMemory } from "@/lib/dictionary";
+import { defaultPreferences, type DictionaryStatus, type Novel, type Preferences } from "@/lib/types";
+
+type InstallEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
+type AppContext = {
+  novel: Novel | null; setNovel: React.Dispatch<React.SetStateAction<Novel | null>>;
+  loaded: boolean; preferences: Preferences; setPreferences: (value: Preferences) => void;
+  dictionary: DictionaryStatus; retryDictionary: () => void; shellReady: boolean; online: boolean;
+  vocabularyCount: number; refreshVocabulary: () => Promise<void>;
+  choosePdf: () => void; acceptFile: (file: File) => void; openSample: () => void;
+  showSettings: () => void; showInfo: () => void; toast: (message: string) => void;
+  canInstall: boolean; install: () => Promise<void>;
+};
+const Context = createContext<AppContext | null>(null);
+export function useApp() { const value = useContext(Context); if (!value) throw new Error("App provider is missing."); return value; }
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [novel, setNovel] = useState<Novel | null>(null), [loaded, setLoaded] = useState(false);
+  const [preferences, setPreferencesState] = useState<Preferences>(defaultPreferences);
+  const [dictionary, setDictionary] = useState<DictionaryStatus>({ state: "loading", progress: 0, count: 0 });
+  const [shellReady, setShellReady] = useState(false), [online, setOnline] = useState(true);
+  const [vocabularyCount, setVocabularyCount] = useState(0);
+  const [panel, setPanel] = useState<"settings" | "info" | null>(null), [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [message, setMessage] = useState("");
+  const [replacement, setReplacement] = useState<File | null>(null);
+  const [upload, setUpload] = useState<{ filename: string; size: number; progress: number; label: string; saving: boolean } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null), abortController = useRef<AbortController | null>(null);
+  const busy = useRef(false);
+  const toast = useCallback((value: string) => setMessage(value), []);
+  useEffect(() => { if (!message) return; const timer = setTimeout(() => setMessage(""), 5500); return () => clearTimeout(timer); }, [message]);
+  const refreshVocabulary = useCallback(async () => { setVocabularyCount((await allVocabulary()).length); }, []);
+  const retryDictionary = useCallback(() => { void ensureDictionary(setDictionary, true).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) })); }, []);
+  useEffect(() => {
+    let active = true;
+    getNovel().then(book => { if (active) setNovel(book ?? null); }).catch(e => toast(storageError(e))).finally(() => { if (active) setLoaded(true); });
+    void refreshVocabulary().catch(e => toast(storageError(e)));
+    try {
+      const value = JSON.parse(localStorage.getItem("novelnest-preferences") || "null");
+      if (value) setPreferencesState({ theme: ["light", "sepia", "dark"].includes(value.theme) ? value.theme : "light", fontSize: Math.max(16, Math.min(30, Number(value.fontSize) || 20)), lineHeight: Math.max(1.5, Math.min(2.3, Number(value.lineHeight) || 1.9)), font: value.font === "sans" ? "sans" : "serif" });
+    } catch { /* Defaults remain usable if preferences were corrupted. */ }
+    void ensureDictionary(setDictionary).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) }));
+    setOnline(navigator.onLine);
+    const onOnline = () => setOnline(true), onOffline = () => setOnline(false);
+    const onInstall = (e: Event) => { e.preventDefault(); setInstallEvent(e as InstallEvent); };
+    const installed = () => setInstallEvent(null);
+    window.addEventListener("online", onOnline); window.addEventListener("offline", onOffline);
+    window.addEventListener("beforeinstallprompt", onInstall); window.addEventListener("appinstalled", installed);
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then(() => { if (active) setShellReady(true); }).catch(() => { if (active) toast("Offline app setup didn’t finish. Keep this tab online and reload to retry."); });
+    }
+    return () => { active = false; window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline); window.removeEventListener("beforeinstallprompt", onInstall); window.removeEventListener("appinstalled", installed); };
+  }, [refreshVocabulary, retryDictionary, toast]);
+  useEffect(() => { document.documentElement.dataset.theme = preferences.theme; }, [preferences.theme]);
+  const setPreferences = (value: Preferences) => {
+    setPreferencesState(value);
+    try { localStorage.setItem("novelnest-preferences", JSON.stringify(value)); } catch { toast("Your settings changed, but couldn’t be saved on this device."); }
+  };
+  const processFile = async (file: File) => {
+    if (busy.current) return;
+    busy.current = true;
+    const controller = new AbortController(); abortController.current = controller;
+    setUploadError(null); setReplacement(null);
+    setUpload({ filename: file.name, size: file.size, progress: 0, label: "Getting things ready…", saving: false });
+    try {
+      const { parsePdf } = await import("@/lib/pdf");
+      const result = await parsePdf(file, controller.signal, (progress, label) => setUpload(previous => previous && { ...previous, progress, label }));
+      controller.signal.throwIfAborted();
+      setUpload(previous => previous && { ...previous, progress: 97, saving: true, label: "Saving securely on your device…" });
+      await saveNovel(result.novel, result.pages);
+      setNovel(result.novel);
+      void navigator.storage?.persist?.().catch(() => false);
+      setUpload(null); window.location.assign("/reader/");
+    } catch (error) {
+      setUpload(null);
+      if (!controller.signal.aborted) setUploadError(storageError(error));
+    } finally { busy.current = false; abortController.current = null; }
+  };
+  const acceptFile = (file: File) => { if (busy.current) return; if (novel) setReplacement(file); else void processFile(file); };
+  const openSample = async () => {
+    try {
+      const response = await fetch("/sample.pdf"); if (!response.ok) throw new Error("The sample couldn’t be opened. Try uploading your own PDF.");
+      acceptFile(new File([await response.blob()], "Pride and Prejudice.pdf", { type: "application/pdf" }));
+    } catch (error) { toast(storageError(error)); }
+  };
+  const install = async () => {
+    if (!installEvent) return;
+    try { await installEvent.prompt(); await installEvent.userChoice; } catch { toast("Use your browser menu to install NovelNest."); }
+    setInstallEvent(null);
+  };
+  const clear = async () => {
+    setClearing(true);
+    try {
+      await clearData(); await put("state", "dictionary-auto-disabled", true); clearDictionaryMemory(); localStorage.removeItem("novelnest-preferences");
+      setNovel(null); setVocabularyCount(0); setPreferencesState(defaultPreferences);
+      setDictionary({ state: "error", progress: 0, count: 0, error: "Dictionary removed. Download it again when you’re ready." });
+      setConfirmClear(false); setPanel(null); window.location.assign("/");
+    } catch (error) { toast(storageError(error)); } finally { setClearing(false); }
+  };
+  return <Context.Provider value={{ novel, setNovel, loaded, preferences, setPreferences, dictionary, retryDictionary, shellReady, online, vocabularyCount, refreshVocabulary, choosePdf: () => fileInput.current?.click(), acceptFile, openSample, showSettings: () => { setConfirmClear(false); setPanel("settings"); }, showInfo: () => setPanel("info"), toast, canInstall: !!installEvent, install }}>
+    {children}
+    <input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf" aria-label="Choose a novel PDF" onChange={e => { const file = e.target.files?.[0]; if (file) acceptFile(file); e.target.value = ""; }} />
+    {message && <div className="toast" role="status"><CheckCheck size={18} /><span>{message}</span><button aria-label="Dismiss notification" onClick={() => setMessage("")}><X size={16} /></button></div>}
+    {replacement && <Dialog title="A new chapter?" onClose={() => setReplacement(null)}>
+      <p>You have <strong>{novel?.title}</strong> on your shelf. Opening <strong>{replacement.name}</strong> will replace it and its reading progress.</p>
+      <p className="muted small">Your saved words and custom meanings will stay. The current novel is kept until the new PDF is ready.</p>
+      <div className="dialog-actions"><button className="button secondary" onClick={() => setReplacement(null)}>Keep current novel</button><button className="button primary" onClick={() => void processFile(replacement)}>Replace novel</button></div>
+    </Dialog>}
+    {upload && <Dialog title="Making room for a good story" onClose={() => abortController.current?.abort()} dismissible={false}>
+      <div className="file-preview"><FileText size={28} /><div><strong>{upload.filename}</strong><span>{(upload.size / 1024 / 1024).toFixed(2)} MB · PDF document</span></div></div>
+      <div className="processing-label" role="status"><LoaderCircle className="spin" size={16} />{upload.label}<span>{upload.progress}%</span></div>
+      <div className="progress-track"><div style={{ width: `${upload.progress}%` }} /></div>
+      <p className="small muted">Your PDF stays on this device. A long novel may take a moment.</p>
+      <button className="button secondary full" disabled={upload.saving} onClick={() => abortController.current?.abort()}>{upload.saving ? "Finishing…" : "Cancel"}</button>
+    </Dialog>}
+    {uploadError && <Dialog title="We couldn’t open that novel" onClose={() => setUploadError(null)}><p role="alert">{uploadError}</p><div className="dialog-actions"><button className="button primary" onClick={() => { setUploadError(null); fileInput.current?.click(); }}>Choose another PDF</button></div></Dialog>}
+    {panel === "info" && <Dialog title="Your own little reading corner" onClose={() => setPanel(null)}>
+      <p>Upload a text-based PDF, settle into the reader, and tap any word for its meaning. Save the words you love in your vocabulary notebook.</p>
+      <div className="info-row"><ShieldCheck /><div><strong>Private by design</strong><p>PDFs, reading history, and vocabulary stay in this browser. There are no accounts, trackers, or remote dictionary requests.</p></div></div>
+      <div className="info-row"><WifiOff /><div><strong>Away from the internet? Keep reading.</strong><p>Wait for the app and dictionary to finish downloading before going offline. The first visit needs a connection.</p></div></div>
+      <p className="small muted">Text is reflowed for comfortable reading. Scanned pages need OCR before import; complex PDF layouts may read imperfectly. Clearing browser data may remove your novel and words, so export your notebook regularly.</p>
+      <div className="license-note">English entries: Webster’s dictionary, JSON by <a href="https://github.com/adambom/dictionary" target="_blank" rel="noreferrer">Adam Bommarito</a> (MIT). <a href="/dictionary/LICENSE.md" target="_blank" rel="noreferrer">Read the license</a>. This historical dictionary includes dated language, omissions, and transcription errors. Roman Urdu is a small set of original examples plus your own entries.</div>
+    </Dialog>}
+    {panel === "settings" && <Dialog title={confirmClear ? "Clear this reading corner?" : "Make yourself comfortable"} onClose={() => { if (!clearing) setPanel(null); }} dismissible={!clearing}>
+      {confirmClear ? <><p>This removes the novel, reading progress, downloaded dictionary, custom meanings, vocabulary, and preferences from this browser.</p><p className="muted small">Export your vocabulary from the notebook first. This cannot be undone.</p><div className="dialog-actions"><button className="button secondary" disabled={clearing} onClick={() => setConfirmClear(false)}>Keep my data</button><button className="button danger" disabled={clearing || dictionary.state === "loading"} onClick={() => void clear()}>{clearing ? "Clearing…" : "Clear all data"}</button></div></> : <>
+        <p className="muted">A few small things to make reading feel like you.</p>
+        <label className="field-label">Reading theme</label><div className="theme-options">{([{ key: "light", label: "Daylight", icon: Sun }, { key: "sepia", label: "Warm paper", icon: Leaf }, { key: "dark", label: "Nightfall", icon: Moon }] as const).map(({ key, label, icon: Icon }) => <button className={`theme-option ${key} ${preferences.theme === key ? "selected" : ""}`} key={key} aria-pressed={preferences.theme === key} onClick={() => setPreferences({ ...preferences, theme: key })}><Icon size={19} />{label}{preferences.theme === key && <Check size={14} />}</button>)}</div>
+        <label className="field-label" htmlFor="font-size">Text size <span>{preferences.fontSize}px</span></label><input id="font-size" type="range" min="16" max="30" step="1" value={preferences.fontSize} onChange={e => setPreferences({ ...preferences, fontSize: +e.target.value })} />
+        <label className="field-label" htmlFor="line-height">Line spacing <span>{preferences.lineHeight.toFixed(1)}</span></label><input id="line-height" type="range" min="1.5" max="2.3" step="0.1" value={preferences.lineHeight} onChange={e => setPreferences({ ...preferences, lineHeight: +e.target.value })} />
+        <label className="field-label" htmlFor="font-family">Typeface</label><select id="font-family" value={preferences.font} onChange={e => setPreferences({ ...preferences, font: e.target.value as Preferences["font"] })}><option value="serif">Bookish serif</option><option value="sans">Simple sans serif</option></select>
+        <div className="settings-download"><Download size={20} /><div><strong>{dictionary.state === "ready" ? `${dictionary.count.toLocaleString()} offline dictionary entries` : dictionary.state === "loading" ? `Downloading dictionary · ${dictionary.progress}%` : "Dictionary needs attention"}</strong><span>{dictionary.state === "error" ? dictionary.error : shellReady ? "App saved for offline reading" : "App offline setup pending"}</span></div>{dictionary.state === "error" && <button className="text-button" onClick={retryDictionary}>Retry</button>}</div>
+        {installEvent && <button className="button secondary full" onClick={() => void install()}><Monitor size={17} />Install NovelNest</button>}
+        <p className="small muted">On Android, open the browser menu → Add to home screen. On iPhone or iPad, use Safari → Share → Add to Home Screen. Installation requires HTTPS. Browser storage can be removed by the device; export your saved words to keep a backup.</p>
+        <button className="text-button danger-text" disabled={dictionary.state === "loading"} onClick={() => setConfirmClear(true)}><Trash2 size={16} />Clear all local data</button>
+        {dictionary.state === "loading" && <p className="small muted">Data can be cleared once the dictionary download finishes.</p>}
+      </>}
+    </Dialog>}
+  </Context.Provider>;
+}

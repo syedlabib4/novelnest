@@ -1,0 +1,31 @@
+import { test, expect } from "@playwright/test";
+import path from "node:path";
+
+test("focus mode frees the viewport and preserves page navigation and dialogs", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("/");
+  await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
+  await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-rendered", "true");
+  await page.getByRole("button", { name: "Enter focus mode" }).click();
+  await expect(page.locator(".reader-header")).toBeHidden();
+  await expect(page.locator(".reader-footer")).toBeHidden();
+  expect(await page.locator(".reading-paper").evaluate(el => el.getBoundingClientRect().top + window.scrollY)).toBe(0);
+  await expect(page.locator(".reader-layout")).toHaveCSS("padding-bottom", "0px");
+  await page.screenshot({ path: "artifacts/reader-focus-laptop.png" });
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-page", "2");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".reader-header")).toBeVisible();
+  await expect(page.locator(".reader-footer")).toBeVisible();
+  await page.getByRole("button", { name: "Enter focus mode" }).click();
+  await page.getByRole("button", { name: "Show reading controls" }).click();
+  await page.getByRole("button", { name: "Reading settings" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-page", "2");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Enter focus mode" }).click();
+  await expect(page.getByRole("button", { name: "Show reading controls" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: "artifacts/reader-focus-mobile.png" });
+});

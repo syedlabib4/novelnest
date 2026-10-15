@@ -5,6 +5,13 @@ const source = await readFile("hosting-worker/index.js", "utf8");
 const { defineWord, default: worker } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const request = (word, options = {}) => new Request("https://novelnest.test/api/meaning", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({word}), ...options });
 
+test("Vercel entrypoint loads the shared handler as a native ES module", async () => {
+  const { default: api } = await import("../api/meaning.ts");
+  const response = await api.fetch(new Request("https://novelnest.test/api/meaning/"));
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { error: "Use POST for word lookup." });
+});
+
 test("Gemini endpoint validates requests and never exposes its secret", async () => {
   assert.equal((await defineWord(request("economy"),{})).status,503);
   assert.equal((await defineWord(request("x".repeat(81)),{GEMINI_API_KEY:"test-secret"})).status,400);

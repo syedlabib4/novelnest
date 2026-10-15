@@ -17,10 +17,7 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
   const { toast, refreshVocabulary, dictionary, online, preferences } = useApp();
   const [meaning, setMeaning] = useState<Meaning | null>(null), [saved, setSaved] = useState<Vocabulary | undefined>(), [saving, setSaving] = useState(false), [editing, setEditing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
-  const showSection = (selector: string) => {
-    const scroll = card.current?.querySelector<HTMLElement>(".definition-scroll"), section = card.current?.querySelector<HTMLElement>(selector);
-    if (scroll && section) scroll.scrollTop += section.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-  };
+  const [expanded, setExpanded] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number; below: boolean; arrow: number } | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(false), [onlineError, setOnlineError] = useState("");
   const [onlineStage, setOnlineStage] = useState("");
@@ -58,6 +55,8 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
       const view = window.visualViewport;
       const width = view?.width ?? window.innerWidth, height = view?.height ?? window.innerHeight;
       const offsetTop = view?.offsetTop ?? 0, offsetLeft = view?.offsetLeft ?? 0;
+      const mobile = width <= 640;
+      el.style.width = `${Math.min(mobile ? 520 : 420, width - 24)}px`;
       const bounds = el.getBoundingClientRect(), margin = 12, gap = 13;
       const anchorTop = anchor.rect.top - (window.scrollY - anchor.scrollY);
       const left = Math.max(offsetLeft + margin, Math.min(anchor.rect.left + anchor.rect.width / 2 - bounds.width / 2, offsetLeft + width - bounds.width - margin));
@@ -66,33 +65,46 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
       const below = belowRoom > aboveRoom;
       // Growing explanations must scroll inside the card rather than cover
       // the tapped word when neither side can fit the unrestricted content.
-      el.style.maxHeight = `${Math.min(height - margin * 2, below ? belowRoom : aboveRoom)}px`;
+      el.style.maxHeight = `${mobile ? Math.min(height - margin * 2, height * .82, 720) : Math.min(height - margin * 2, below ? belowRoom : aboveRoom)}px`;
       const measured = el.getBoundingClientRect();
-      const top = Math.max(offsetTop + margin, Math.min(below ? anchorTop + anchor.rect.height + gap : anchorTop - measured.height - gap, offsetTop + height - measured.height - margin));
+      const top = mobile ? offsetTop + height - measured.height - margin : Math.max(offsetTop + margin, Math.min(below ? anchorTop + anchor.rect.height + gap : anchorTop - measured.height - gap, offsetTop + height - measured.height - margin));
       setPosition({ top, left, below, arrow: Math.max(20, Math.min(bounds.width - 20, anchor.rect.left + anchor.rect.width / 2 - left)) });
     };
     const scroll = (event: Event) => { if (!el.contains(event.target as Node)) place(); };
     place(); const observer = new ResizeObserver(place); observer.observe(el);
-    window.addEventListener("scroll", scroll, true);
-    return () => { observer.disconnect(); window.removeEventListener("scroll", scroll, true); };
+    window.addEventListener("scroll", scroll, true); window.addEventListener("resize", place); window.visualViewport?.addEventListener("resize", place); window.visualViewport?.addEventListener("scroll", place);
+    return () => { observer.disconnect(); window.removeEventListener("scroll", scroll, true); window.removeEventListener("resize", place); window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place); };
   }, [anchor, meaning, editing]);
   useEffect(() => {
     const dismiss = (event: Event) => { if (!editing && !card.current?.contains(event.target as Node)) onClose(); };
     const key = (event: KeyboardEvent) => { if (event.key === "Escape" && !editing) onClose(); };
     document.addEventListener("pointerdown", dismiss); document.addEventListener("keydown", key);
-    window.addEventListener("resize", onClose);
-    return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", key); window.removeEventListener("resize", onClose); };
+    return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", key); };
   }, [onClose, editing]);
   const save = async () => {
     if (!meaning) return; setSaving(true);
     try { const value = { ...meaning, note: "", savedAt: new Date().toISOString() }; await put("vocabulary", meaning.word, value); setSaved(value); await refreshVocabulary(); toast(`“${meaning.word}” is tucked into your vocabulary.`); } catch (error) { toast(storageError(error)); } finally { setSaving(false); }
   };
   if (editing && meaning) return <WordEditor meaning={meaning} existing={saved} onClose={onClose} onSaved={onClose} />;
+  const saveButton = <button className={saved ? "saved-button" : ""} disabled={!!saved || saving || !meaning?.definition} onClick={() => void save()}>{saved ? <BookmarkCheck size={17} /> : <Bookmark size={17} />}{saved ? "Word saved" : saving ? "Saving…" : "Save word"}</button>;
   return <div ref={card} className={`word-popup ${position?.below ? "below" : "above"}`} role="dialog" aria-label={`Meaning of ${anchor.word}`} style={{ top: position?.top ?? 0, left: position?.left ?? 12, visibility: position ? "visible" : "hidden", "--arrow-left": `${position?.arrow ?? 40}px` } as React.CSSProperties}>
-    <div className="word-popup-heading"><span className="eyebrow">A LITTLE CLARITY</span><button className="icon-button" aria-label="Close definition" onClick={onClose}><X size={17} /></button></div>
-    <h2>{meaning?.word ?? anchor.word}</h2>
-    <div className="definition-shortcuts" role="group" aria-label="Definition sections"><button onClick={() => showSection(".word-meaning-section")}>Word Meaning</button><button onClick={() => showSection(".context-section")}>Meaning in This Sentence</button></div>
-    {!meaning ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />Finding its meaning…</div> : <><div className="definition-scroll"><section className="word-meaning-section" aria-label="Word Meaning"><h3>Word Meaning</h3>{meaning.matchedWord && <span className="word-form">From “{meaning.matchedWord}” · suggested base form</span>}{meaning.definition ? <><span className="definition-label">ENGLISH</span><p>{meaning.definition}</p></> : onlineLoading ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />{onlineStage}</div> : <p className="missing-definition">Meaning not available offline{dictionary.state !== "ready" && ". Your dictionary download isn’t complete yet"}.</p>}{meaning.romanUrdu && <div className="roman-definition"><span className="definition-label">ROMAN URDU</span><p>{meaning.romanUrdu}</p></div>}{meaning.source === "Gemini AI" && <p className="ai-disclaimer">AI explanation · check the meaning against the story’s context.</p>}{onlineError && !meaning.definition && <p className="online-lookup-error" role="status">{onlineError}</p>}{meaning.definition && <WordAiHelp word={anchor.word} />}</section><ContextualMeaning context={anchor.context} word={anchor.word} /></div>
-      <div className="word-popup-actions">{meaning.definition || meaning.romanUrdu ? <button className={`button ${saved ? "saved-button" : "primary"}`} disabled={!!saved || saving} onClick={() => void save()}>{saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? "Word saved" : "Save word"}</button> : <button className="button primary" disabled={onlineLoading || !online || !preferences.onlineLookup} onClick={() => setRetry(n => n + 1)}><Search size={15} />{onlineLoading ? "Searching…" : "Search online"}</button>}<button className="text-button" disabled={onlineLoading} onClick={() => setEditing(true)}><PencilLine size={14} />{meaning.definition ? "Edit meaning" : "Add your meaning"}</button></div>{!meaning.definition && !onlineLoading && <p className="online-search-hint">{!online ? "Connect to the internet to search online." : !preferences.onlineLookup ? "Enable Online dictionary fallback in Settings to search." : "Search the free dictionary, then Gemini if needed. Results appear right here."}</p>}<span className="definition-source">{meaning.source === "unavailable" ? "Custom meanings stay on your device." : meaning.source === "custom" ? "Your personal meaning · on this device" : ["Free Dictionary API", "Gemini AI"].includes(meaning.source) ? `${meaning.source} · saved for offline` : `${meaning.source} · offline`}</span>{meaning.attribution?.length ? <div className="definition-attribution">{meaning.attribution.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">{link.name}</a>)}</div> : null}</>}
+    <div className="word-popup-titlebar"><div><span className="eyebrow">YOUR READING COMPANION</span><h2>{meaning?.word ?? anchor.word}</h2></div><button className="icon-button" aria-label="Close definition" onClick={onClose}><X size={20} /></button></div>
+    <div className="word-popup-body">
+      {!meaning ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={17} />Finding its meaning…</div> : <>
+        <section className="meaning-card word-meaning-section" aria-label="Word Meaning">
+          <div className="meaning-card-heading"><h3>Word Meaning</h3><span>{meaning.source === "unavailable" ? "Dictionary" : meaning.source}</span></div>
+          {meaning.matchedWord && <span className="word-form">From “{meaning.matchedWord}” · suggested base form</span>}
+          {meaning.definition ? <><p className={`definition-copy ${expanded || meaning.definition.length <= 260 ? "" : "definition-preview"}`}>{meaning.definition}</p>{meaning.definition.length > 260 && <button className="text-button definition-expand" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? "Show less" : "Read full definition"}</button>}</> : onlineLoading ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />{onlineStage}</div> : <p className="missing-definition">Meaning not available offline{dictionary.state !== "ready" && ". Your dictionary download isn’t complete yet"}.</p>}
+          {meaning.romanUrdu && <div className="roman-definition"><span className="definition-label">ROMAN URDU</span><p>{meaning.romanUrdu}</p></div>}
+          {meaning.source === "Gemini AI" && <p className="ai-help-status">AI explanation · check it against your story.</p>}
+        </section>
+        {!meaning.definition && <div className="missing-meaning-actions"><button className="button primary" disabled={onlineLoading || !online || !preferences.onlineLookup} onClick={() => setRetry(n => n + 1)}><Search size={15} />{onlineLoading ? "Searching…" : "Search online"}</button><p>{!online ? "Connect to search online." : !preferences.onlineLookup ? "Enable online dictionary lookup in Settings." : "Check the free dictionary first. Your page stays open."}</p></div>}
+        {onlineError && !meaning.definition && <p className="online-lookup-error" role="status">{onlineError}</p>}
+        <WordAiHelp word={anchor.word} saveButton={saveButton} />
+        <details className="sentence-details"><summary>Meaning in This Sentence</summary><ContextualMeaning context={anchor.context} word={anchor.word} /></details>
+        <div className="meaning-footer"><span>{["Free Dictionary API", "Gemini AI"].includes(meaning.source) ? "Saved for offline" : "On your device"}</span><button className="text-button" disabled={onlineLoading} onClick={() => setEditing(true)}><PencilLine size={14} />{meaning.definition ? "Edit meaning" : "Add your meaning"}</button></div>
+        {meaning.attribution?.length ? <div className="definition-attribution">{meaning.attribution.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">{link.name}</a>)}</div> : null}
+      </>}
+    </div>
   </div>;
 }

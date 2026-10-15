@@ -7,7 +7,7 @@ import { lookupGemini } from "@/lib/online-dictionary";
 import { normalizeWord } from "@/lib/words";
 import type { Meaning } from "@/lib/types";
 
-export function WordAiHelp({ word }: { word: string }) {
+export function WordAiHelp({ word, saveButton }: { word: string; saveButton: React.ReactNode }) {
   const { online, preferences } = useApp();
   const [cached, setCached] = useState<Meaning | null>(null);
   const [explain, setExplain] = useState(false), [translate, setTranslate] = useState(false);
@@ -20,7 +20,7 @@ export function WordAiHelp({ word }: { word: string }) {
     void get<Meaning>("state", key).then(value => { if (active && value?.source === "Gemini AI" && value.word === normalizeWord(word)) setCached(value); }).catch(() => {});
     return () => { active = false; controller.current?.abort(); };
   }, [key, word]);
-  useEffect(() => { if (explain || translate) resultArea.current?.scrollIntoView({ block: "nearest", behavior: "instant" }); }, [explain, translate]);
+  useEffect(() => { const area = resultArea.current, scroll = area?.closest<HTMLElement>(".word-popup-body"); if ((explain || translate) && area && scroll) scroll.scrollTop += area.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12; }, [explain, translate]);
   const available = online && preferences.onlineLookup && preferences.aiLookup;
   const ask = async (action: "explain" | "translate") => {
     if (busy) return;
@@ -39,11 +39,11 @@ export function WordAiHelp({ word }: { word: string }) {
     finally { if (!request.signal.aborted) setBusy(null); }
   };
   return <div className="word-ai-help">
-    <div className="word-ai-buttons"><button className="ai-help-button" disabled={!!busy || (!cached && !available)} onClick={() => void ask("explain")}>{busy === "explain" ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}Explain with Gemini</button><button className="ai-help-button" disabled={!!busy || (!cached && !available)} onClick={() => void ask("translate")}>{busy === "translate" ? <LoaderCircle className="spin" size={14} /> : <Languages size={14} />}Translate to Roman Urdu</button></div>
+    <div className="word-ai-buttons" role="group" aria-label="Word actions"><button className="ai-help-button" disabled={!!busy || (!cached && !available)} onClick={() => void ask("explain")}>{busy === "explain" ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}Ask from Gemini</button><button className="ai-help-button" disabled={!!busy || (!cached && !available)} onClick={() => void ask("translate")}>{busy === "translate" ? <LoaderCircle className="spin" size={14} /> : <Languages size={14} />}Explain in Roman Urdu</button>{saveButton}</div>
     {busy && <p className="ai-help-status" role="status">{busy === "explain" ? "Asking for a simpler explanation…" : "Translating into Roman Urdu…"}</p>}
     {!cached && !available && <p className="ai-help-status">{!online ? "Go online to ask Gemini or translate this word." : "Enable online lookup and Gemini in Settings to use these buttons."}</p>}
-    <div ref={resultArea}>{explain && cached && <div className="ai-help-result"><span className="definition-label">SIMPLE ENGLISH · GEMINI</span><p>{cached.definition}</p></div>}
-    {translate && cached && <div className="ai-help-result"><span className="definition-label">ROMAN URDU · GEMINI</span><p>{cached.romanUrdu}</p></div>}
+    <div ref={resultArea}>{explain && cached && <div className="ai-help-result meaning-card"><span className="definition-label">SIMPLE ENGLISH · GEMINI</span><p>{cached.definition}</p></div>}
+    {translate && cached && <div className="ai-help-result meaning-card"><span className="definition-label">ROMAN URDU · GEMINI</span><p>{cached.romanUrdu}</p></div>}
     {(explain || translate) && cached && <p className="ai-help-status">AI explanation · saved for offline. Check it against your story.</p>}</div>
     {error && <p className="online-lookup-error" role="status">{error}</p>}
   </div>;

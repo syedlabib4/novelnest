@@ -123,12 +123,12 @@ test("Gemini explanation and Roman Urdu buttons work on known words, share a cac
   });
   await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 }); await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   let popup = await tapWord(page, "possession"); await expect(popup).toContainText("WordNet"); expect(calls).toHaveLength(0);
-  await popup.getByRole("button", { name: "Explain with Gemini", exact: true }).click(); await expect(popup).toContainText("Example: The book is in her possession.");
-  await popup.getByRole("button", { name: "Translate to Roman Urdu", exact: true }).click(); await expect(popup.getByText("Kisi cheez ka maalik hona ya us ka aap ke paas hona.", { exact: true })).toBeVisible();
+  await popup.getByRole("button", { name: "Ask from Gemini", exact: true }).click(); await expect(popup).toContainText("Example: The book is in her possession.");
+  await popup.getByRole("button", { name: "Explain in Roman Urdu", exact: true }).click(); await expect(popup.getByText("Kisi cheez ka maalik hona ya us ka aap ke paas hona.", { exact: true })).toBeVisible();
   expect(calls).toEqual([{ word: "possession", purpose: "simple" }]); await page.screenshot({ path: "artifacts/gemini-word-help.png" }); await page.keyboard.press("Escape");
-  popup = await tapWord(page, "acknowledged"); await popup.getByRole("button", { name: "Explain with Gemini", exact: true }).click(); await expect(popup).toContainText("usage limit"); await expect(popup.getByRole("button", { name: "Explain with Gemini", exact: true })).toBeEnabled(); await page.keyboard.press("Escape");
+  popup = await tapWord(page, "acknowledged"); await popup.getByRole("button", { name: "Ask from Gemini", exact: true }).click(); await expect(popup).toContainText("usage limit"); await expect(popup.getByRole("button", { name: "Ask from Gemini", exact: true })).toBeEnabled(); await page.keyboard.press("Escape");
   await context.setOffline(true); await page.reload(); popup = await tapWord(page, "possession");
-  await expect(popup.getByRole("button", { name: "Translate to Roman Urdu", exact: true })).toBeEnabled(); await popup.getByRole("button", { name: "Translate to Roman Urdu", exact: true }).click(); await expect(popup).toContainText("Kisi cheez ka maalik");
-  await popup.getByRole("button", { name: "Explain with Gemini", exact: true }).click(); await expect(popup).toContainText("Example: The book is in her possession."); await page.keyboard.press("Escape");
-  popup = await tapWord(page, "acknowledged"); await expect(popup.getByRole("button", { name: "Explain with Gemini", exact: true })).toBeDisabled(); await expect(popup).toContainText("Go online to ask Gemini"); expect(calls).toHaveLength(2);
+  await expect(popup.getByRole("button", { name: "Explain in Roman Urdu", exact: true })).toBeEnabled(); await popup.getByRole("button", { name: "Explain in Roman Urdu", exact: true }).click(); await expect(popup).toContainText("Kisi cheez ka maalik");
+  await popup.getByRole("button", { name: "Ask from Gemini", exact: true }).click(); await expect(popup).toContainText("Example: The book is in her possession."); await page.keyboard.press("Escape");
+  popup = await tapWord(page, "acknowledged"); await expect(popup.getByRole("button", { name: "Ask from Gemini", exact: true })).toBeDisabled(); await expect(popup).toContainText("Go online to ask Gemini"); expect(calls).toHaveLength(2);
 });

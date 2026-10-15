@@ -14,6 +14,7 @@ import { SavedPassages } from "./SavedPassages";
 import { PdfPage } from "./PdfPage";
 import { contextAt, endsSentence, extendPageContext } from "@/lib/context";
 import { PassageExplanation } from "./PassageExplanation";
+import { SelectionActions } from "./SelectionActions";
 
 export function Reader() {
   const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
@@ -35,7 +36,7 @@ export function Reader() {
   const current = useRef(novel); current.current = novel;
   const closeDefinition = useCallback(() => {
     token.current++;
-    setAnchor(null); window.getSelection()?.removeAllRanges();
+    setAnchor(null);
     CSS.highlights?.delete("reader-word");
   }, []);
   const openWord = async (value: Omit<WordAnchor, "token">) => {
@@ -143,16 +144,29 @@ export function Reader() {
     hold.current = setTimeout(() => {
       if (press.current !== point) return;
       skipClick.current = true;
-      selectWord(point.x, point.y);
+      if (highlightMode) selectWord(point.x, point.y);
+      else {
+        const hit = content.current && hitWord(content.current, point.x, point.y);
+        if (hit) { const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(hit.range); }
+      }
     }, 450);
   };
   const movePress = (event: React.PointerEvent<HTMLDivElement>) => {
     const point = press.current;
     if (point && point.id === event.pointerId && Math.hypot(event.clientX - point.x, event.clientY - point.y) > 10) cancelPress();
   };
-  const finishPress = () => { clearTimeout(hold.current); press.current = null; };
+  const finishPress = (event: React.PointerEvent<HTMLDivElement>) => {
+    const point = press.current;
+    clearTimeout(hold.current); press.current = null;
+    // Native touch selection can suppress the following compatibility click.
+    // Resolve a clean short touch on release, then consume any duplicate click.
+    if (point && event.pointerType === "touch" && !highlightMode && !skipClick.current && window.getSelection()?.isCollapsed) {
+      selectWord(event.clientX, event.clientY); skipClick.current = true;
+    }
+  };
   const leavePress = () => { if (press.current) cancelPress(); };
   const showWord = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!window.getSelection()?.isCollapsed || event.detail > 1) return;
     event.preventDefault();
     if (!skipClick.current) selectWord(event.clientX, event.clientY);
   };
@@ -199,13 +213,14 @@ export function Reader() {
     <div className="reader-tools" role="group" aria-label="Reading tools"><button className={`reader-tool ${pageBookmark ? "selected" : ""}`} aria-label={pageBookmark ? "Remove page bookmark" : "Bookmark page"} aria-pressed={!!pageBookmark} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => void toggleBookmark()}>{pageBookmark ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{pageBookmark ? "Bookmarked" : "Bookmark page"}</button><button className={`reader-tool ${highlightMode ? "selected" : ""}`} aria-pressed={highlightMode} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => { closeDefinition(); if (highlightMode) cancelHighlight(); else setHighlightMode(true); }}><Highlighter size={16} />Highlight passage</button><button className="reader-tool" disabled={annotationBook !== novel.id} onClick={() => { closeDefinition(); cancelHighlight(); setSavedOpen(true); }}><List size={16} />Saved places<span className="saved-count">{annotations.length}</span></button></div>
     {highlightMode && <div className="highlight-bar"><p role="status">{highlightComplete ? "Passage selected. Choose a color and save." : highlightStart ? "First word chosen. Now tap the last word." : "Tap the first word of your passage."}</p><div className="highlight-controls"><div className="highlight-colors" role="group" aria-label="Highlight color">{(["yellow", "pink", "green"] as const).map(color => <button key={color} className={`highlight-swatch ${color}`} aria-label={`${color} highlight`} aria-pressed={highlightColor === color} onClick={() => { setHighlightColor(color); setDraft(previous => previous && { ...previous, color }); }} />)}</div><button className="text-button" disabled={savingPassage} onClick={cancelHighlight}>Cancel</button><button className="text-button" disabled={!highlightComplete || !draft} onClick={() => { if (draft && page) setSelectedPassage(passageQuote(page.paragraphs, draft.start, draft.end)); }}>Explain selected lines</button><button className="button primary" disabled={!highlightComplete || savingPassage} onClick={() => void saveHighlight()}>{savingPassage ? "Saving…" : "Save highlight"}</button></div></div>}
     <div className="reading-paper"><div className="reading-book-title">{novel.title}</div><div className="reading-ornament"><span />✦<span /></div>
-      {error ? <div className="reader-page-error" role="alert"><p>{error}</p><button className="button secondary" onClick={choosePdf}>Import again</button></div> : !page ? <div className="reader-loading"><LoaderCircle className="spin" /><p>Turning the page…</p></div> : <><PdfPage key={novel.id} novel={novel} page={page} onWord={value => void openWord(value)} onRecognized={setPage} onSelection={text => { closeDefinition(); setSelectedPassage(text); }} />{page.paragraphs.length > 0 && <details ref={transcript} key={page.number} className="reading-transcript"><summary>Reading text &amp; highlights</summary><div ref={content} className={`reading-content ${preferences.font}`} style={{ fontSize: `${preferences.fontSize}px`, lineHeight: preferences.lineHeight }} onPointerDown={startPress} onPointerMove={movePress} onPointerUp={finishPress} onPointerCancel={cancelPress} onPointerLeave={leavePress} onClick={showWord} onContextMenu={showHeldWord} onDoubleClick={e => e.preventDefault()} onDragStart={e => e.preventDefault()}>
+      {error ? <div className="reader-page-error" role="alert"><p>{error}</p><button className="button secondary" onClick={choosePdf}>Import again</button></div> : !page ? <div className="reader-loading"><LoaderCircle className="spin" /><p>Turning the page…</p></div> : <><PdfPage key={novel.id} novel={novel} page={page} onWord={value => void openWord(value)} onRecognized={setPage} />{page.paragraphs.length > 0 && <details ref={transcript} key={page.number} className="reading-transcript"><summary>Reading text &amp; highlights</summary><div ref={content} className={`reading-content ${preferences.font} ${highlightMode ? "highlighting" : ""}`} style={{ fontSize: `${preferences.fontSize}px`, lineHeight: preferences.lineHeight }} onPointerDown={startPress} onPointerMove={movePress} onPointerUp={finishPress} onPointerCancel={cancelPress} onPointerLeave={leavePress} onClick={showWord} onContextMenu={highlightMode ? showHeldWord : undefined}>
         <ReadingText paragraphs={page.paragraphs} highlights={highlights} draft={draft} />
       </div></details>}</>}
       <div className="printed-page-number">{novel.currentPage}</div>
     </div>
-    <div className="reader-extras"><span><Fingerprint size={17} />Tap or hold any word. Stay in the story.</span><form className="inline-lookup" onSubmit={lookupTyped}><Search size={15} /><input ref={lookupInput} aria-label="Look up a word" placeholder="Or look up a word…" value={keyboardWord} maxLength={80} onChange={e => setKeyboardWord(e.target.value)} /><button className="icon-button" type="submit" aria-label="Find meaning"><ArrowRight size={16} /></button></form></div>
+    <div className="reader-extras"><span><Fingerprint size={17} />Tap for meaning. Hold to copy or select a sentence.</span><form className="inline-lookup" onSubmit={lookupTyped}><Search size={15} /><input ref={lookupInput} aria-label="Look up a word" placeholder="Or look up a word…" value={keyboardWord} maxLength={80} onChange={e => setKeyboardWord(e.target.value)} /><button className="icon-button" type="submit" aria-label="Find meaning"><ArrowRight size={16} /></button></form></div>
     <footer className="reader-footer"><div className="reader-progress"><span style={{ width: `${novel.currentPage / novel.pageCount * 100}%` }} /></div><div className="reader-footer-inner"><button className="page-turn" disabled={novel.currentPage <= 1} onClick={() => go(novel.currentPage - 1)}><ChevronLeft size={19} /><span>Previous</span></button><button className="page-location" aria-label="Go to page" onClick={() => { setJump(String(novel.currentPage)); setNavigation(true); }}><span>{novel.currentPage} <i>/ {novel.pageCount}</i></span><small>{Math.round(novel.currentPage / novel.pageCount * 100)}% THROUGH YOUR STORY</small></button><button className="page-turn" disabled={novel.currentPage >= novel.pageCount} onClick={() => go(novel.currentPage + 1)}><span>Next page</span><ChevronRight size={19} /></button></div></footer>
+    <SelectionActions onSelect={closeDefinition} onExplain={text => { closeDefinition(); setSelectedPassage(text); }} />
     {anchor && <WordDefinitionPopup key={anchor.token} anchor={anchor} onClose={closeDefinition} />}
     {selectedPassage && <PassageExplanation text={selectedPassage} onClose={() => setSelectedPassage(null)} />}
     {savedOpen && <SavedPassages annotations={annotations} onClose={() => setSavedOpen(false)} onRemove={removePassage} onVisit={item => { setSavedOpen(false); setDestination(item); go(item.page); }} />}

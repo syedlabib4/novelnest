@@ -26,7 +26,7 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
   await page.screenshot({ path: "artifacts/reader-definition.png", fullPage: false });
   await page.keyboard.press("Escape"); await expect(popup).not.toBeVisible();
   popup = await tapWord(page, "universally"); await expect(popup).toContainText("By everyone"); await page.keyboard.press("Escape");
-  popup = await tapWord(page, "acknowledged,"); await expect(popup.getByRole("heading")).toHaveText("acknowledged"); await page.keyboard.press("Escape");
+  popup = await tapWord(page, "acknowledged,"); await expect(popup.getByRole("heading", { level: 2 })).toHaveText("acknowledged"); await page.keyboard.press("Escape");
   // A word outside the curated examples confirms the full dataset was imported.
   popup = await tapWord(page, "possession"); await expect(popup).toContainText("WordNet"); await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Reading settings" }).click();
@@ -90,52 +90,29 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
 
 test.describe("a phone reading corner", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
-  test("holding and repeated taps use the definition popup without native selection, while swipes scroll", async ({ page, context }) => {
-    await page.goto("/");
-    await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
+  test("holding preserves native selection and copying while swipes scroll", async ({ page, context }) => {
+    await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
     await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
-    const point = await wordPoint(page, "universally");
-    const session = await context.newCDPSession(page);
-    const popup = page.getByRole("dialog", { name: "Meaning of universally", exact: true });
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    // The definition must open while the finger is still down, before any click.
-    await expect(popup).toContainText("By everyone");
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(popup).toContainText("By everyone");
-    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
-    expect(await page.evaluate(() => CSS.highlights.has("reader-word"))).toBe(true);
-    await page.screenshot({ path: "artifacts/reader-mobile-hold.png" });
-    await page.keyboard.press("Escape");
-    for (let i = 0; i < 3; i++) {
-      await page.touchscreen.tap(point.x, point.y);
-      await expect(popup).toContainText("By everyone");
-    }
-    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
-    await page.keyboard.press("Escape");
-    await page.mouse.dblclick(point.x, point.y);
-    await expect(popup).toContainText("By everyone");
-    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
-    await page.keyboard.press("Escape");
+    const point = await wordPoint(page, "universally"), session = await context.newCDPSession(page);
     const prevented = await page.locator(".reading-content").evaluate((el, p) => {
-      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y });
-      el.dispatchEvent(event); return event.defaultPrevented;
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y }); el.dispatchEvent(event); return event.defaultPrevented;
     }, point);
-    expect(prevented).toBe(true);
-    await expect(popup).toContainText("By everyone");
-    await page.keyboard.press("Escape");
-    expect(await page.evaluate(() => CSS.highlights.has("reader-word"))).toBe(false);
+    expect(prevented).toBe(false);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.waitForTimeout(700);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("universally");
+    await expect(page.getByRole("toolbar", { name: "Selected text actions" }).getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Dismiss selection" }).click();
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+    for (let i = 0; i < 3; i++) { const tap = await wordPoint(page, "universally"); await page.touchscreen.tap(tap.x, tap.y); await expect(page.getByRole("dialog", { name: "Meaning of universally", exact: true })).toContainText("By everyone"); await page.keyboard.press("Escape"); }
     const scrollBefore = await page.evaluate(() => window.scrollY);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    for (let i = 1; i <= 6; i++) {
-      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y - i * 18 }] });
-    }
+    for (let i = 1; i <= 6; i++) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y - i * 18 }] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBefore + 30);
-    // Waiting beyond the hold delay catches a stale timer after pointercancel.
-    await page.waitForTimeout(600);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
-    await session.detach();
+    await expect(page.getByRole("dialog")).toHaveCount(0); await session.detach();
   });
   test("mobile layout and an edge-positioned definition stay within the screen", async ({ page }) => {
     await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout:90000 });
@@ -213,7 +190,7 @@ test("Search online stays in the popup, runs only on request, and caches results
   const bounds=await popup.boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(844);await page.screenshot({path:"artifacts/search-online-result-mobile.png"});expect(page.url()).toBe(readerUrl);expect(context.pages()).toHaveLength(1);
   await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling","dictionary:novelnestaiword","gemini:novelnestaiword"]);
   await context.setOffline(true);await page.reload();
-  popup=await lookup("novelnestaiword");await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText("saved for offline");await page.keyboard.press("Escape");
+  popup=await lookup("novelnestaiword");await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText(/saved for offline/i);await page.keyboard.press("Escape");
   popup=await lookup("doomscrolling");await expect(popup).toContainText("Continually reading distressing news online.");await page.keyboard.press("Escape");expect(calls).toHaveLength(3);
   await context.setOffline(false);
   await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("checkbox",{name:"Online dictionary fallback"}).uncheck();await page.getByRole("button",{name:"Close dialog"}).click();

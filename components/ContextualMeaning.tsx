@@ -5,7 +5,7 @@ import { CONTEXT_LIMIT, cleanExcerpt, contextCacheKey, isContextExplanation, typ
 import { get, put } from "@/lib/storage";
 import { useApp } from "./AppProvider";
 
-export function ExplanationPanel({ text, type, word = "" }: { text: string; type: ExplanationType; word?: string }) {
+export function ExplanationPanel({ text, type, word = "", autoExplain = false }: { text: string; type: ExplanationType; word?: string; autoExplain?: boolean }) {
   const { online, preferences } = useApp();
   const [result, setResult] = useState<ContextExplanation | null>(null), [checked, setChecked] = useState(false);
   const [savedOffline, setSavedOffline] = useState(false);
@@ -21,6 +21,7 @@ export function ExplanationPanel({ text, type, word = "" }: { text: string; type
     })();
     return () => { active = false; request.current?.abort(); clearTimeout(cooldown.current); };
   }, [excerpt, type, word]);
+  const autoRequested = useRef(false);
   const available = online && preferences.onlineLookup && preferences.aiLookup;
   const ask = async () => {
     if (busy || !checked || !available || !excerpt || tooLong || limited) return;
@@ -39,6 +40,7 @@ export function ExplanationPanel({ text, type, word = "" }: { text: string; type
     } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error && e.name !== "TimeoutError" ? e.message : "The explanation took too long. Please try again when connected."); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   };
+  useEffect(() => { if (autoExplain && checked && available && !result && !busy && !autoRequested.current && !tooLong && excerpt) { autoRequested.current = true; void ask(); } }, [autoExplain, checked, available, result, busy, tooLong, excerpt]);
   return <div className="context-explanation">
     {tooLong ? <p className="ai-help-status">This excerpt is longer than 4,000 characters. Select just two or three lines to explain.</p> : !excerpt ? <p className="ai-help-status">No readable text is available. Try recognizing this page’s text first.</p> : <>
       {!result && <button className="ai-help-button context-ask" disabled={busy || !checked || !available || limited} onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />}{busy ? "Explaining…" : type === "sentence" ? "Explain this sentence" : type === "paragraph" ? "Explain this paragraph" : "Summarize selection"}</button>}
@@ -48,8 +50,8 @@ export function ExplanationPanel({ text, type, word = "" }: { text: string; type
     {error && <p className="online-lookup-error" role="status">{error}</p>}
     {result && <div className="context-result" aria-live="polite">
       {type === "sentence" && <div className="context-word-sense"><span className="definition-label">“{word}” HERE</span><p>{result.wordMeaning}</p></div>}
-      <span className="definition-label">SIMPLE ENGLISH</span><p>{result.simpleEnglish}</p>
-      <div className="roman-definition"><span className="definition-label">ROMAN URDU</span><p>{result.romanUrdu}</p></div>
+      <div className="meaning-card explanation-english"><span className="definition-label">SIMPLE ENGLISH</span><p>{result.simpleEnglish}</p></div>
+      <div className="roman-definition meaning-card"><span className="definition-label">ROMAN URDU</span><p>{result.romanUrdu}</p></div>
       <p className="ai-help-status">Gemini · {savedOffline ? "saved on this device for offline reading" : "AI explanation"}. AI can make mistakes.</p>
     </div>}
     {notice && <p className="ai-help-status" role="status">{notice}</p>}

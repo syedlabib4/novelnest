@@ -1,4 +1,4 @@
-export type Theme = "light" | "sepia" | "dark";
+export type Theme = "light" | "sepia" | "pink" | "dark";
 export interface Preferences { theme: Theme; fontSize: number; lineHeight: number; font: "serif" | "sans"; onlineLookup: boolean; aiLookup: boolean }
 export const defaultPreferences: Preferences = { theme: "light", fontSize: 20, lineHeight: 1.9, font: "serif", onlineLookup: true, aiLookup: true };
 export interface Novel {

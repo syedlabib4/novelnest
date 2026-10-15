@@ -3,14 +3,17 @@ import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-async function tapWord(page: Page, word: string) {
+async function wordPoint(page: Page, word: string) {
   const paragraph = page.locator(".reading-content p").filter({ hasText: word }).first();
   await paragraph.scrollIntoViewIfNeeded();
-  const point = await paragraph.evaluate((el, target) => {
+  return paragraph.evaluate((el, target) => {
     const node = el.firstChild!; const start = node.textContent!.indexOf(target);
     const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + target.length);
     const rect = range.getClientRects()[0]; return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }, word);
+}
+async function tapWord(page: Page, word: string) {
+  const point = await wordPoint(page, word);
   await page.mouse.click(point.x, point.y);
   return page.getByRole("dialog", { name: `Meaning of ${word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")}`, exact: true });
 }
@@ -99,6 +102,53 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
 
 test.describe("a phone reading corner", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  test("holding and repeated taps use the definition popup without native selection, while swipes scroll", async ({ page, context }) => {
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
+    await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
+    const point = await wordPoint(page, "universally");
+    const session = await context.newCDPSession(page);
+    const popup = page.getByRole("dialog", { name: "Meaning of universally", exact: true });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    // The definition must open while the finger is still down, before any click.
+    await expect(popup).toContainText("By everyone");
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(popup).toContainText("By everyone");
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+    expect(await page.evaluate(() => CSS.highlights.has("reader-word"))).toBe(true);
+    await page.screenshot({ path: "artifacts/reader-mobile-hold.png" });
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < 3; i++) {
+      await page.touchscreen.tap(point.x, point.y);
+      await expect(popup).toContainText("By everyone");
+    }
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+    await page.keyboard.press("Escape");
+    await page.mouse.dblclick(point.x, point.y);
+    await expect(popup).toContainText("By everyone");
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+    await page.keyboard.press("Escape");
+    const prevented = await page.locator(".reading-content").evaluate((el, p) => {
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y });
+      el.dispatchEvent(event); return event.defaultPrevented;
+    }, point);
+    expect(prevented).toBe(true);
+    await expect(popup).toContainText("By everyone");
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => CSS.highlights.has("reader-word"))).toBe(false);
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    for (let i = 1; i <= 6; i++) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y - i * 18 }] });
+    }
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBefore + 30);
+    // Waiting beyond the hold delay catches a stale timer after pointercancel.
+    await page.waitForTimeout(600);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+    await session.detach();
+  });
   test("mobile layout and an edge-positioned definition stay within the screen", async ({ page }) => {
     await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout:90000 });
     await expect(page.getByRole("button", { name: "Upload your novel", exact:true })).toBeVisible();
@@ -110,6 +160,14 @@ test.describe("a phone reading corner", () => {
     const bounds=await popup.boundingBox(); expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);expect(bounds!.y).toBeGreaterThanOrEqual(0);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(844);
     await page.screenshot({path:"artifacts/reader-mobile.png",fullPage:false});
     await page.keyboard.press("Escape");
+    await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("button",{name:"Baby pink",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Baby pink",exact:true})).toHaveAttribute("aria-pressed","true");
+    await page.screenshot({path:"artifacts/settings-baby-pink-mobile.png"});
+    await page.getByRole("button",{name:"Close dialog"}).click();await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme","pink");
+    await expect(page.locator(".reading-paper")).toHaveCSS("background-color","rgb(255, 255, 255)");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await tapWord(page,"universally");await page.screenshot({path:"artifacts/reader-baby-pink-mobile.png"});await page.keyboard.press("Escape");
     await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("button",{name:"Warm paper"}).click();await page.getByRole("button",{name:"Close dialog"}).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme","sepia");
     await page.getByRole("button",{name:"Go to page"}).click();await page.getByRole("spinbutton").fill("3");await page.getByRole("button",{name:"Go",exact:true}).click();

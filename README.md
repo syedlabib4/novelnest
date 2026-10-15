@@ -132,7 +132,7 @@ To redeploy, run `npm ci && npm run build` and publish `dist/` as a Worker deplo
 
 ## Practical limits
 
-- One active PDF, up to **50 MB**, **1,500 pages**, and **8 million extracted characters**. Importing large files still needs working memory; sequential page extraction yields regularly and uses a PDF.js worker, but the original bytes and extracted text must fit the device’s memory.
+- Each PDF can contain up to **50 MB**, **10,000 pages**, and **8 million extracted characters**. Multiple books stay in the library, with one book/page displayed at a time. Importing large files still needs working memory; sequential page extraction yields regularly and uses a PDF.js worker, but the original bytes and extracted text must fit the device’s memory. The progress indicator and Cancel button remain available during extraction.
 - Text-based PDFs only. Scanned books require OCR in another tool before import. Pages with no text are clearly labeled; an entirely scanned PDF is rejected.
 - Text reflows for reading comfort. Complex columns, unusual encodings, tables, illustrations, headers/footers, and paragraph reconstruction may not match the original layout. This is a text reader, not a faithful visual PDF viewer. Some PDFs have no bookmarks.
 - Modern browsers with IndexedDB, service workers, Web Crypto, Unicode regular expressions, and browser caret-position APIs are required. The selection handler supports both standard caret positioning and Chromium/WebKit’s range fallback.

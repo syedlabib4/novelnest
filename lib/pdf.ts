@@ -1,6 +1,7 @@
 import type { Novel, ReadingPage } from "./types";
 
 export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+export const MAX_PDF_PAGES = 10_000;
 export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: number, label: string) => void): Promise<{ novel: Novel; pages: ReadingPage[] }> {
   if (file.size > MAX_PDF_BYTES) throw new Error("This PDF is too large. Please choose a file smaller than 50 MB.");
   if (!/\.pdf$/i.test(file.name)) throw new Error("Please choose a PDF file.");
@@ -16,7 +17,7 @@ export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: 
   signal.addEventListener("abort", abort, { once: true });
   try {
     const doc = await task.promise;
-    if (doc.numPages > 1500) throw new Error("This PDF has more than 1,500 pages. Please split it into smaller parts first.");
+    if (doc.numPages > MAX_PDF_PAGES) throw new Error("This PDF has more than 10,000 pages. Please choose a shorter edition or split this document into parts.");
     const pages: ReadingPage[] = [];
     let characters = 0;
     for (let number = 1; number <= doc.numPages; number++) {

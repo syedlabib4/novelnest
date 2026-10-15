@@ -7,7 +7,8 @@
   "cleanUrls": true,
   "trailingSlash": true,
   "functions": {
-    "api/meaning.ts": { "maxDuration": 20 }
+    "api/meaning.ts": { "maxDuration": 20 },
+    "api/context.ts": { "maxDuration": 25 }
   },
   "headers": [
     {

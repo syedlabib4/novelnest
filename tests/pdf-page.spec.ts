@@ -23,6 +23,8 @@ async function tapPdfWord(page: Page, word: string, ocr = false) {
 test("image covers and genuine scans render, native PDF text selects and looks up, and OCR is explicit and cached", async ({ page, context }) => {
   test.setTimeout(180000);
   const errors: string[] = []; page.on("pageerror", e => errors.push(e.message));
+  const contextCalls: { text: string; type: string; word: string }[] = [];
+  await page.route("**/api/context", route => { contextCalls.push(route.request().postDataJSON()); return route.fulfill({ json: { simpleEnglish: "A peaceful garden contains a lovely story.", romanUrdu: "Ek pur sukoon bagh mein ek khoobsurat kahani hai.", wordMeaning: "Here, garden is a place where plants grow." } }); });
   await page.goto("/"); await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
   const images = await page.evaluate(() => {
     const canvas = document.createElement("canvas"); canvas.width = 1200; canvas.height = 1600; const c = canvas.getContext("2d")!;
@@ -48,9 +50,12 @@ test("image covers and genuine scans render, native PDF text selects and looks u
   await page.screenshot({ path: "artifacts/pdf-text-page.png" });
   await page.getByRole("button", { name: "Next page" }).click(); await pageReady(page, 3); await expect(page.locator(".pdf-text-layer span")).toHaveCount(0); expect(ocrRequests).toBe(0);
   await page.getByRole("button", { name: "Recognize text on this page" }).click();
-  await expect(page.locator(".pdf-ocr-layer")).toContainText("garden", { timeout: 90000 }); await tapPdfWord(page, "garden", true); await expect(page.getByRole("dialog")).toContainText("WordNet"); await page.keyboard.press("Escape");
+  await expect(page.locator(".pdf-ocr-layer")).toContainText("garden", { timeout: 90000 }); await tapPdfWord(page, "garden", true); await expect(page.getByRole("dialog")).toContainText("WordNet");
+  await expect(page.locator(".context-quote")).toContainText("A quiet garden holds a beautiful story."); expect(contextCalls).toHaveLength(0);
+  await page.getByRole("button", { name: "Explain this sentence", exact: true }).click(); await expect(page.getByRole("dialog")).toContainText("place where plants grow");
+  expect(contextCalls).toHaveLength(1); expect(contextCalls[0].text).toBe("A quiet garden holds a beautiful story."); expect(contextCalls[0].word).toBe("garden"); await page.keyboard.press("Escape");
   expect(ocrRequests).toBeGreaterThan(0); await page.screenshot({ path: "artifacts/pdf-scanned-page-ocr.png" });
-  await context.setOffline(true); await page.reload(); await pageReady(page, 3); await expect(page.locator(".pdf-ocr-layer")).toContainText("garden"); await tapPdfWord(page, "garden", true); await page.keyboard.press("Escape");
+  await context.setOffline(true); await page.reload(); await pageReady(page, 3); await expect(page.locator(".pdf-ocr-layer")).toContainText("garden"); await tapPdfWord(page, "garden", true); await expect(page.getByRole("dialog")).toContainText("place where plants grow"); expect(contextCalls).toHaveLength(1); await page.keyboard.press("Escape");
   // Also accept a wholly image-only document; it must not be rejected at import.
   const scanned = await PDFDocument.create(); scanned.setTitle("A genuine scanned PDF"); scanned.addPage([600, 800]).drawImage(await scanned.embedPng(images.scan), { x: 0, y: 0, width: 600, height: 800 });
   await page.getByRole("link", { name: "Back to library" }).click();

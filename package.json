@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "dictionary:import": "node scripts/import-dictionary.mjs",
     "dictionary:download-wordnet": "node scripts/download-wordnet.mjs",
-    "test": "node --test tests/server.test.mjs && playwright test"
+    "test": "node --test tests/server.test.mjs tests/context.test.mjs && playwright test"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.1.0",

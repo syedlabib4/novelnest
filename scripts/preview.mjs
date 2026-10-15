@@ -21,7 +21,7 @@ const assets = { async fetch(request) {
 const server = createServer(async (req, res) => {
   try {
     const chunks = []; let length = 0;
-    for await (const chunk of req) { length += chunk.length; if (length > 1024) { res.writeHead(413); res.end("Request too large"); return; } chunks.push(chunk); }
+    for await (const chunk of req) { length += chunk.length; if (length > 24576) { res.writeHead(413); res.end("Request too large"); return; } chunks.push(chunk); }
     const request = new Request(`http://${req.headers.host || "localhost:3000"}${req.url}`, { method:req.method, headers:req.headers, ...(!["GET", "HEAD"].includes(req.method) ? { body:Buffer.concat(chunks) } : {}) });
     const response = await worker.fetch(request, { ASSETS:assets, GEMINI_API_KEY:process.env.GEMINI_API_KEY, GEMINI_MODEL:process.env.GEMINI_MODEL });
     res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));

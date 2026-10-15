@@ -6,6 +6,12 @@ test("focus mode frees the viewport and preserves page navigation and dialogs", 
   await page.goto("/");
   await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-rendered", "true");
+  await expect(page.locator(".reader-header")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".reader-footer")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const paper = await page.locator(".reading-paper").boundingBox();
+  const controls = await page.locator(".reader-footer").boundingBox();
+  expect(controls!.x).toBeGreaterThan(paper!.x + paper!.width);
+  await page.screenshot({ path: "artifacts/reader-corner-controls-laptop.png" });
   await page.getByRole("button", { name: "Enter focus mode" }).click();
   await expect(page.locator(".reader-header")).toBeHidden();
   await expect(page.locator(".reader-footer")).toBeHidden();
@@ -24,6 +30,8 @@ test("focus mode frees the viewport and preserves page navigation and dialogs", 
   await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-page", "2");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Next page" })).toBeInViewport();
+  await page.screenshot({ path: "artifacts/reader-corner-controls-mobile.png" });
   await page.getByRole("button", { name: "Enter focus mode" }).click();
   await expect(page.getByRole("button", { name: "Show reading controls" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

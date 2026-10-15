@@ -81,7 +81,7 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
   await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Clear all local data" }).click(); await page.getByRole("button", { name: "Clear all data", exact: true }).click();
   await expect(page.getByRole("heading", { name: "A space for your next favorite." })).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "sepia");
   expect(errors).toEqual([]);
 });
 

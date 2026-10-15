@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, Download, FileText, Heart, Leaf, LoaderCircle, Monitor, Moon, ShieldCheck, Sun, Trash2, WifiOff, X } from "lucide-react";
+import { Check, CheckCheck, Download, FileText, Heart, Leaf, LoaderCircle, Monitor, Moon, ShieldCheck, Trash2, WifiOff, X } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { activateBook, allBooks, allVocabulary, clearData, deleteBook, getNovel, put, saveNovel, storageError } from "@/lib/storage";
 import { ensureDictionary, clearDictionaryMemory } from "@/lib/dictionary";
@@ -45,7 +45,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshVocabulary().catch(e => toast(storageError(e)));
     try {
       const value = JSON.parse(localStorage.getItem("novelnest-preferences") || "null");
-      if (value) setPreferencesState({ theme: ["light", "sepia", "pink", "dark"].includes(value.theme) ? value.theme : "light", fontSize: Math.max(16, Math.min(30, Number(value.fontSize) || 20)), lineHeight: Math.max(1.5, Math.min(2.3, Number(value.lineHeight) || 1.9)), font: value.font === "sans" ? "sans" : "serif", onlineLookup: value.onlineLookup !== false, aiLookup: value.aiLookup !== false });
+      if (value) setPreferencesState({ theme: ["sepia", "pink", "dark"].includes(value.theme) ? value.theme : defaultPreferences.theme, fontSize: Math.max(16, Math.min(30, Number(value.fontSize) || 20)), lineHeight: Math.max(1.5, Math.min(2.3, Number(value.lineHeight) || 1.9)), font: value.font === "sans" ? "sans" : "serif", onlineLookup: value.onlineLookup !== false, aiLookup: value.aiLookup !== false });
     } catch { /* Defaults remain usable if preferences were corrupted. */ }
     void ensureDictionary(setDictionary).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) }));
     setOnline(navigator.onLine);
@@ -136,7 +136,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     {panel === "settings" && <Dialog title={confirmClear ? "Clear this reading corner?" : "Make yourself comfortable"} onClose={() => { if (!clearing) setPanel(null); }} dismissible={!clearing}>
       {confirmClear ? <><p>This removes all novels, reading progress, bookmarks, highlights, downloaded dictionary, custom meanings, vocabulary, and preferences from this browser.</p><p className="muted small">Export your vocabulary from the notebook first. This cannot be undone.</p><div className="dialog-actions"><button className="button secondary" disabled={clearing} onClick={() => setConfirmClear(false)}>Keep my data</button><button className="button danger" disabled={clearing || dictionary.state === "loading"} onClick={() => void clear()}>{clearing ? "Clearing…" : "Clear all data"}</button></div></> : <>
         <p className="muted">A few small things to make reading feel like you.</p>
-        <label className="field-label">Reading theme</label><div className="theme-options">{([{ key: "light", label: "Daylight", icon: Sun }, { key: "sepia", label: "Warm paper", icon: Leaf }, { key: "pink", label: "Baby pink", icon: Heart }, { key: "dark", label: "Nightfall", icon: Moon }] as const).map(({ key, label, icon: Icon }) => <button className={`theme-option ${key} ${preferences.theme === key ? "selected" : ""}`} key={key} aria-pressed={preferences.theme === key} onClick={() => setPreferences({ ...preferences, theme: key })}><Icon size={19} />{label}{preferences.theme === key && <Check size={14} />}</button>)}</div>
+        <label className="field-label">Reading theme</label><div className="theme-options">{([{ key: "sepia", label: "Warm paper", icon: Leaf }, { key: "pink", label: "Baby pink", icon: Heart }, { key: "dark", label: "Nightfall", icon: Moon }] as const).map(({ key, label, icon: Icon }) => <button className={`theme-option ${key} ${preferences.theme === key ? "selected" : ""}`} key={key} aria-pressed={preferences.theme === key} onClick={() => setPreferences({ ...preferences, theme: key })}><Icon size={19} />{label}{preferences.theme === key && <Check size={14} />}</button>)}</div>
         <label className="field-label" htmlFor="font-size">Text size <span>{preferences.fontSize}px</span></label><input id="font-size" type="range" min="16" max="30" step="1" value={preferences.fontSize} onChange={e => setPreferences({ ...preferences, fontSize: +e.target.value })} />
         <label className="field-label" htmlFor="line-height">Line spacing <span>{preferences.lineHeight.toFixed(1)}</span></label><input id="line-height" type="range" min="1.5" max="2.3" step="0.1" value={preferences.lineHeight} onChange={e => setPreferences({ ...preferences, lineHeight: +e.target.value })} />
         <label className="field-label" htmlFor="font-family">Typeface</label><select id="font-family" value={preferences.font} onChange={e => setPreferences({ ...preferences, font: e.target.value as Preferences["font"] })}><option value="serif">Bookish serif</option><option value="sans">Simple sans serif</option></select>

@@ -1,7 +1,10 @@
 import { type Page } from "@playwright/test";
 export async function wordPoint(page: Page, word: string) {
+  await page.locator(".pdf-page-stage").filter({ has: page.locator("canvas") }).waitFor({ state: "visible" });
+  await page.locator('.pdf-page-stage[data-rendered="true"]').waitFor({ state: "visible" });
   const paragraph = page.locator(".reading-content p").filter({ hasText: word }).first();
-  await paragraph.scrollIntoViewIfNeeded();
+  await paragraph.waitFor({ state: "attached" });
+  await paragraph.evaluate(element => { const details = element.closest("details"); if (details) details.open = true; element.scrollIntoView({ block: "center", behavior: "instant" }); });
   return paragraph.evaluate((el, target) => {
     const start = el.textContent!.indexOf(target);
     const boundary = (offset: number): [Node, number] => {

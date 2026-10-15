@@ -9,6 +9,11 @@ const pdfRoot = path.dirname(require.resolve("pdfjs-dist/package.json"));
 await mkdir("public", { recursive: true });
 await cp(path.join(pdfRoot, "build/pdf.worker.min.mjs"), "public/pdf.worker.min.mjs");
 for (const folder of ["cmaps", "standard_fonts", "wasm"]) await cp(path.join(pdfRoot, folder), `public/${folder}`, { recursive: true });
+// OCR is loaded only when requested; its runtime and language data stay local.
+await mkdir("public/ocr/core", { recursive: true });
+await cp(path.join(path.dirname(require.resolve("tesseract.js/package.json")), "dist/worker.min.js"), "public/ocr/worker.min.js");
+await cp(path.dirname(require.resolve("tesseract.js-core/package.json")), "public/ocr/core", { recursive: true });
+await cp(path.join(path.dirname(require.resolve("@tesseract.js-data/eng/package.json")), "4.0.0_best_int/eng.traineddata.gz"), "public/ocr/eng.traineddata.gz");
 await mkdir("public/icons", { recursive: true });
 
 // Small dependency-free PNG encoder for the code-drawn app icon.

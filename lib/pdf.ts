@@ -51,7 +51,8 @@ export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: 
       onProgress(5 + Math.round(number / doc.numPages * 90), `Preparing page ${number} of ${doc.numPages}`);
       if (number % 5 === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
-    if (!characters) throw new Error("This looks like a scanned PDF without selectable text. NovelNest needs a text-based PDF; text recognition (OCR) isn’t available yet.");
+    // Image-only documents remain valid PDFs. Rendering and optional per-page
+    // OCR are separate from text extraction; an empty cover is not a scan verdict.
     const metadata = await doc.getMetadata().catch(() => null);
     const info = metadata?.info as { Title?: string } | undefined;
     const outline: Novel["outline"] = [];

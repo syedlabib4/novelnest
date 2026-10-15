@@ -75,9 +75,12 @@ test("a PDF, word meanings, custom vocabulary, progress, and offline reopening w
   await expect(page.getByRole("heading", { name: "We couldn’t open that novel" })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await expect(page.locator(".book-details").getByRole("heading", { name: "Pride and Prejudice", exact: true })).toBeVisible();
+  // A valid image-only/blank PDF is accepted and displayed, rather than rejected.
   const scan = await PDFDocument.create(); scan.addPage();
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from(await scan.save()) });
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("scanned PDF"); await page.getByRole("button", { name: "Close dialog" }).click();
+  await expect(page.locator(".pdf-page-stage")).toHaveAttribute("data-rendered", "true");
+  await expect(page.getByRole("button", { name: "Recognize text on this page" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to library" }).click();
   await page.locator(".sidebar").getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Clear all local data" }).click(); await page.getByRole("button", { name: "Clear all data", exact: true }).click();
   await expect(page.getByRole("heading", { name: "A space for your next favorite." })).toBeVisible();

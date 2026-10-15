@@ -6,7 +6,8 @@ export interface Novel {
   pageCount: number; currentPage: number; scroll: number; addedAt: string;
   pdf: Blob; outline: { title: string; page: number }[];
 }
-export interface ReadingPage { number: number; paragraphs: string[] }
+export interface OcrPage { width: number; height: number; words: { text: string; x: number; y: number; width: number; height: number }[] }
+export interface ReadingPage { number: number; paragraphs: string[]; ocr?: OcrPage }
 export type BookSummary = Omit<Novel, "pdf">;
 export interface TextPoint { paragraph: number; offset: number }
 export type HighlightColor = "yellow" | "pink" | "green";

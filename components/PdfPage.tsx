@@ -1,0 +1,95 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { LoaderCircle } from "lucide-react";
+import type { Novel, ReadingPage } from "@/lib/types";
+import type { WordAnchor } from "./WordDefinitionPopup";
+import { wordAt } from "@/lib/words";
+import { saveOcrPage } from "@/lib/storage";
+
+export function PdfPage({ novel, page, onWord, onRecognized }: { novel: Novel; page: ReadingPage; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
+  const host = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), textHost = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null), ocrAbort = useRef<AbortController | null>(null);
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null), [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 }), [rendering, setRendering] = useState(true), [hasText, setHasText] = useState(false);
+  const [error, setError] = useState(""), [ocrError, setOcrError] = useState(""), [ocrBusy, setOcrBusy] = useState(false), [progress, setProgress] = useState(0);
+  const current = useRef({ book: novel.id, page: page.number }); current.current = { book: novel.id, page: page.number };
+  useEffect(() => {
+    let active = true; let task: ReturnType<typeof import("pdfjs-dist").getDocument> | undefined;
+    setDoc(null); setError("");
+    void (async () => {
+      const pdfjs = await import("pdfjs-dist"); const bytes = new Uint8Array(await novel.pdf.arrayBuffer());
+      if (!active) return;
+      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+      task = pdfjs.getDocument({ data: bytes, cMapUrl: "/cmaps/", cMapPacked: true, standardFontDataUrl: "/standard_fonts/", wasmUrl: "/wasm/" });
+      const document = await task.promise; if (active) setDoc(document);
+    })().catch(e => { if (active) setError(e instanceof Error ? e.message : "Couldn’t open the PDF page. Try reopening the book."); });
+    return () => { active = false; void task?.destroy(); };
+  }, [novel.id, novel.pdf]);
+  useEffect(() => {
+    const element = host.current; if (!element) return;
+    const observer = new ResizeObserver(() => setWidth(Math.floor(element.clientWidth)));
+    observer.observe(element); return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    let active = true; let render: import("pdfjs-dist").RenderTask | undefined, layer: import("pdfjs-dist").TextLayer | undefined;
+    setRendering(true); setHasText(false); setError(""); setOcrError(""); setOcrBusy(false);
+    ocrAbort.current?.abort(); canvas.current = null;
+    surface.current?.replaceChildren(); textHost.current?.replaceChildren();
+    if (!doc || !width) return;
+    void (async () => {
+      const pdfjs = await import("pdfjs-dist"); const pdfPage = await doc.getPage(page.number); if (!active) return;
+      const base = pdfPage.getViewport({ scale: 1 }), viewport = pdfPage.getViewport({ scale: width / base.width });
+      const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8_000_000 / (viewport.width * viewport.height)), 8192 / Math.max(viewport.width, viewport.height));
+      const element = document.createElement("canvas"); element.width = Math.ceil(viewport.width * ratio); element.height = Math.ceil(viewport.height * ratio); element.setAttribute("aria-label", `PDF page ${page.number}`);
+      element.style.width = "100%"; element.style.height = "100%";
+      canvas.current = element; surface.current!.replaceChildren(element); setSize({ width: viewport.width, height: viewport.height });
+      render = pdfPage.render({ canvas: element, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
+      await render.promise; if (!active) return;
+      const text = await pdfPage.getTextContent(); if (!active) return;
+      const selectable = text.items.some(item => "str" in item && item.str.trim()); setHasText(selectable);
+      if (selectable) {
+        const container = textHost.current!; container.style.setProperty("--total-scale-factor", String(viewport.scale));
+        layer = new pdfjs.TextLayer({ textContentSource: text, container, viewport }); await layer.render();
+      }
+      if (active) setRendering(false);
+    })().catch(e => { if (active && e?.name !== "RenderingCancelledException") { setRendering(false); setError("Couldn’t display this PDF page. Reopen the book to try again."); } });
+    return () => { active = false; render?.cancel(); layer?.cancel(); ocrAbort.current?.abort(); };
+  }, [doc, width, page.number]);
+  const lookup = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!window.getSelection()?.isCollapsed || event.detail > 1) return;
+    const caretDoc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+    const point = caretDoc.caretPositionFromPoint?.(event.clientX, event.clientY), fallback = !point ? caretDoc.caretRangeFromPoint?.(event.clientX, event.clientY) : null;
+    const node = point?.offsetNode ?? fallback?.startContainer, offset = point?.offset ?? fallback?.startOffset;
+    if (!node || offset === undefined || node.nodeType !== Node.TEXT_NODE || !event.currentTarget.contains(node)) return;
+    const word = wordAt(node.textContent ?? "", offset); if (!word) return;
+    const range = document.createRange(); range.setStart(node, word.start); range.setEnd(node, word.end);
+    const rect = Array.from(range.getClientRects()).find(r => event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom); if (!rect) return;
+    onWord({ word: word.word, rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }, scrollY: window.scrollY });
+  };
+  const recognize = async () => {
+    if (!canvas.current || ocrBusy) return;
+    const bookId = novel.id, number = page.number, controller = new AbortController(); ocrAbort.current = controller;
+    setOcrBusy(true); setOcrError(""); setProgress(0);
+    try {
+      const { recognizePage } = await import("@/lib/ocr");
+      const result = await recognizePage(canvas.current, controller.signal, setProgress);
+      if (controller.signal.aborted || current.current.book !== bookId || current.current.page !== number) return;
+      if (!result.ocr.words.length) { setOcrError("No readable English words were found. The original page is still displayed."); return; }
+      const updated = { ...page, paragraphs: [result.text], ocr: result.ocr };
+      await saveOcrPage(bookId, updated);
+      if (!controller.signal.aborted) onRecognized(updated);
+    } catch { if (!controller.signal.aborted) setOcrError("Text recognition couldn’t finish. Go online for the first OCR download, then try again. The PDF page is still available."); }
+    finally { if (ocrAbort.current === controller && current.current.book === bookId && current.current.page === number) setOcrBusy(false); }
+  };
+  return <div ref={host} className="pdf-page-view">
+    <div className="pdf-page-stage" style={{ height: size.height || undefined, aspectRatio: "1 / 1.414" }} data-page={page.number} data-rendered={!rendering && !error}>
+      <div ref={surface} className="pdf-canvas" />
+      <div ref={textHost} className="pdf-text-layer" onClick={lookup} />
+      {!hasText && page.ocr && <div className="pdf-ocr-layer" onClick={lookup}>{page.ocr.words.map((word, index) => <span key={index} style={{ left: `${word.x / page.ocr!.width * 100}%`, top: `${word.y / page.ocr!.height * 100}%`, width: `${word.width / page.ocr!.width * 100}%`, height: `${word.height / page.ocr!.height * 100}%`, fontSize: word.height / page.ocr!.height * size.height }}>{word.text} </span>)}</div>}
+    </div>
+    {rendering && !error && <p className="pdf-page-status" role="status"><LoaderCircle className="spin" size={15} />Displaying page…</p>}
+    {error && <p className="pdf-page-status" role="alert">{error}</p>}
+    {!rendering && !error && !hasText && <div className="pdf-ocr-controls"><p>{page.ocr ? "Recognized text · tap words to look them up. OCR may contain mistakes." : "This page is displayed as an image. Recognize its text to enable word lookup."}</p>{!page.ocr && <button className="button secondary" disabled={ocrBusy} onClick={() => void recognize()}>{ocrBusy ? `Recognizing… ${progress}%` : "Recognize text on this page"}</button>}{ocrBusy && <button className="text-button" onClick={() => { ocrAbort.current?.abort(); setOcrBusy(false); }}>Cancel OCR</button>}<small>English OCR runs on your device. First use downloads the recognition files.</small>{ocrError && <p role="status">{ocrError}</p>}</div>}
+  </div>;
+}

@@ -98,6 +98,16 @@ export async function getNovel(): Promise<Novel | undefined> {
   return id ? get<Novel>("books", id) : undefined;
 }
 export const getPage = (bookId: string, page: number) => get<ReadingPage>("bookPages", [bookId, page]);
+export async function saveOcrPage(bookId: string, page: ReadingPage): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["books", "bookPages"], "readwrite");
+    const book = tx.objectStore("books").get(bookId);
+    book.onsuccess = () => { if (book.result) tx.objectStore("bookPages").put(page, [bookId, page.number]); };
+    tx.oncomplete = () => book.result ? resolve() : reject(new Error("This book is no longer on your shelf."));
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
+}
 export async function allBooks(): Promise<BookSummary[]> {
   const db = await database();
   return new Promise((resolve, reject) => {

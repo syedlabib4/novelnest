@@ -11,6 +11,7 @@ import type { Annotation, HighlightColor, PassageHighlight, ReadingPage, TextPoi
 import { comparePoints, hitWord, passageQuote } from "@/lib/passages";
 import { ReadingText, type HighlightDraft } from "./ReadingText";
 import { SavedPassages } from "./SavedPassages";
+import { PdfPage } from "./PdfPage";
 
 export function Reader() {
   const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
@@ -24,6 +25,7 @@ export function Reader() {
   const [draft, setDraft] = useState<HighlightDraft | null>(null), [highlightComplete, setHighlightComplete] = useState(false);
   const [destination, setDestination] = useState<Annotation | null>(null);
   const content = useRef<HTMLDivElement>(null), lookupInput = useRef<HTMLInputElement>(null), token = useRef(0);
+  const transcript = useRef<HTMLDetailsElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const press = useRef<{ id: number; x: number; y: number } | null>(null);
   const skipClick = useRef(false);
@@ -34,6 +36,7 @@ export function Reader() {
   }, []);
   const pageNumber = novel?.currentPage, bookId = novel?.id;
   const cancelHighlight = useCallback(() => { setHighlightMode(false); setHighlightStart(null); setDraft(null); setHighlightComplete(false); }, []);
+  useEffect(() => { if (highlightMode && transcript.current) { transcript.current.open = true; content.current?.scrollIntoView({ block: "start" }); } }, [highlightMode]);
   useEffect(() => {
     let active = true; setAnnotations([]); setAnnotationBook(null); setSavedOpen(false);
     if (bookId) void bookAnnotations(bookId).then(value => { if (active) { setAnnotations(value); setAnnotationBook(bookId); } }).catch(e => { if (active) toast(storageError(e)); });
@@ -44,7 +47,7 @@ export function Reader() {
     if (!destination || !page || page.number !== destination.page || bookId !== destination.bookId) return;
     const frame = requestAnimationFrame(() => {
       if (destination.kind === "bookmark") window.scrollTo({ top: destination.scroll, behavior: "instant" });
-      else content.current?.querySelector(`[data-highlight-ids~="${destination.id}"]`)?.scrollIntoView({ block: "center", behavior: "instant" });
+      else { if (transcript.current) transcript.current.open = true; content.current?.querySelector(`[data-highlight-ids~="${destination.id}"]`)?.scrollIntoView({ block: "center", behavior: "instant" }); }
       setDestination(null);
     });
     return () => cancelAnimationFrame(frame);
@@ -175,9 +178,9 @@ export function Reader() {
     <div className="reader-tools" role="group" aria-label="Reading tools"><button className={`reader-tool ${pageBookmark ? "selected" : ""}`} aria-label={pageBookmark ? "Remove page bookmark" : "Bookmark page"} aria-pressed={!!pageBookmark} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => void toggleBookmark()}>{pageBookmark ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{pageBookmark ? "Bookmarked" : "Bookmark page"}</button><button className={`reader-tool ${highlightMode ? "selected" : ""}`} aria-pressed={highlightMode} disabled={!page || savingPassage || annotationBook !== novel.id} onClick={() => { closeDefinition(); if (highlightMode) cancelHighlight(); else setHighlightMode(true); }}><Highlighter size={16} />Highlight passage</button><button className="reader-tool" disabled={annotationBook !== novel.id} onClick={() => { closeDefinition(); cancelHighlight(); setSavedOpen(true); }}><List size={16} />Saved places<span className="saved-count">{annotations.length}</span></button></div>
     {highlightMode && <div className="highlight-bar"><p role="status">{highlightComplete ? "Passage selected. Choose a color and save." : highlightStart ? "First word chosen. Now tap the last word." : "Tap the first word of your passage."}</p><div className="highlight-controls"><div className="highlight-colors" role="group" aria-label="Highlight color">{(["yellow", "pink", "green"] as const).map(color => <button key={color} className={`highlight-swatch ${color}`} aria-label={`${color} highlight`} aria-pressed={highlightColor === color} onClick={() => { setHighlightColor(color); setDraft(previous => previous && { ...previous, color }); }} />)}</div><button className="text-button" disabled={savingPassage} onClick={cancelHighlight}>Cancel</button><button className="button primary" disabled={!highlightComplete || savingPassage} onClick={() => void saveHighlight()}>{savingPassage ? "Saving…" : "Save highlight"}</button></div></div>}
     <div className="reading-paper"><div className="reading-book-title">{novel.title}</div><div className="reading-ornament"><span />✦<span /></div>
-      {error ? <div className="reader-page-error" role="alert"><p>{error}</p><button className="button secondary" onClick={choosePdf}>Import again</button></div> : !page ? <div className="reader-loading"><LoaderCircle className="spin" /><p>Turning the page…</p></div> : page.paragraphs.length ? <div ref={content} className={`reading-content ${preferences.font}`} style={{ fontSize: `${preferences.fontSize}px`, lineHeight: preferences.lineHeight }} onPointerDown={startPress} onPointerMove={movePress} onPointerUp={finishPress} onPointerCancel={cancelPress} onPointerLeave={leavePress} onClick={showWord} onContextMenu={showHeldWord} onDoubleClick={e => e.preventDefault()} onDragStart={e => e.preventDefault()}>
+      {error ? <div className="reader-page-error" role="alert"><p>{error}</p><button className="button secondary" onClick={choosePdf}>Import again</button></div> : !page ? <div className="reader-loading"><LoaderCircle className="spin" /><p>Turning the page…</p></div> : <><PdfPage key={novel.id} novel={novel} page={page} onWord={value => setAnchor({ ...value, token: ++token.current })} onRecognized={setPage} />{page.paragraphs.length > 0 && <details ref={transcript} key={page.number} className="reading-transcript"><summary>Reading text &amp; highlights</summary><div ref={content} className={`reading-content ${preferences.font}`} style={{ fontSize: `${preferences.fontSize}px`, lineHeight: preferences.lineHeight }} onPointerDown={startPress} onPointerMove={movePress} onPointerUp={finishPress} onPointerCancel={cancelPress} onPointerLeave={leavePress} onClick={showWord} onContextMenu={showHeldWord} onDoubleClick={e => e.preventDefault()} onDragStart={e => e.preventDefault()}>
         <ReadingText paragraphs={page.paragraphs} highlights={highlights} draft={draft} />
-      </div> : <div className="blank-page"><BookOpen size={30} /><p>This page has no selectable text.</p><span>It may be an illustration or a scanned page. Continue to the next page.</span></div>}
+      </div></details>}</>}
       <div className="printed-page-number">{novel.currentPage}</div>
     </div>
     <div className="reader-extras"><span><Fingerprint size={17} />Tap or hold any word. Stay in the story.</span><form className="inline-lookup" onSubmit={lookupTyped}><Search size={15} /><input ref={lookupInput} aria-label="Look up a word" placeholder="Or look up a word…" value={keyboardWord} maxLength={80} onChange={e => setKeyboardWord(e.target.value)} /><button className="icon-button" type="submit" aria-label="Find meaning"><ArrowRight size={16} /></button></form></div>

@@ -15,5 +15,6 @@ public/pdf.worker.min.mjs
 public/cmaps/
 public/standard_fonts/
 public/wasm/
+public/ocr/
 public/icons/*.png
 .dictionary-source/

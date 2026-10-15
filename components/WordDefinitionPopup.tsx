@@ -63,7 +63,7 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
       const left = Math.max(offsetLeft + margin, Math.min(anchor.rect.left + anchor.rect.width / 2 - bounds.width / 2, offsetLeft + width - bounds.width - margin));
       const aboveRoom = Math.max(0, anchorTop - offsetTop - margin - gap);
       const belowRoom = Math.max(0, offsetTop + height - margin - anchorTop - anchor.rect.height - gap);
-      const below = aboveRoom < bounds.height && belowRoom > aboveRoom;
+      const below = belowRoom > aboveRoom;
       // Growing explanations must scroll inside the card rather than cover
       // the tapped word when neither side can fit the unrestricted content.
       el.style.maxHeight = `${Math.min(height - margin * 2, below ? belowRoom : aboveRoom)}px`;

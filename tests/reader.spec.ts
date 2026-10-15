@@ -144,7 +144,7 @@ test("dictionary upgrades preserve reading data and resolve the reported words o
   await page.getByRole("link",{name:"Open vocabulary"}).click();await expect(page.getByRole("heading",{name:"universally",exact:true})).toBeVisible();
 });
 
-test("online fallbacks run in order, respect settings, and cache bilingual results offline", async ({ page, context })=>{
+test("Search online stays in the popup, runs only on request, and caches results offline", async ({ page, context })=>{
   const calls:string[]=[];
   await page.route("https://api.dictionaryapi.dev/**",async route=>{
     const word=decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);calls.push(`dictionary:${word}`);
@@ -159,14 +159,19 @@ test("online fallbacks run in order, respect settings, and cache bilingual resul
   await page.goto("/");await expect(page.getByRole("button",{name:"Ready for offline"})).toBeVisible({timeout:90000});
   await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   const lookup=async(word:string)=>{await page.getByLabel("Look up a word").fill(word);await page.getByRole("button",{name:"Find meaning"}).click();return page.getByRole("dialog");};
-  let popup=await lookup("doomscrolling");await expect(popup).toContainText("Continually reading distressing news online.");await expect(popup.getByRole("link",{name:"CC BY-SA 3.0"})).toBeVisible();await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling"]);
-  popup=await lookup("novelnestaiword");await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText("AI explanation");await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling","dictionary:novelnestaiword","gemini:novelnestaiword"]);
+  let popup=await lookup("doomscrolling");await expect(popup).toContainText("Meaning not available offline");await expect(popup.getByRole("button",{name:"Search online",exact:true})).toBeEnabled();expect(calls).toEqual([]);
+  await page.screenshot({path:"artifacts/search-online-button.png"});
+  const readerUrl=page.url();await popup.getByRole("button",{name:"Search online",exact:true}).click();await expect(popup).toContainText("Continually reading distressing news online.");await expect(popup.getByRole("link",{name:"CC BY-SA 3.0"})).toBeVisible();expect(page.url()).toBe(readerUrl);expect(context.pages()).toHaveLength(1);await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling"]);
+  await page.setViewportSize({width:390,height:844});
+  popup=await lookup("novelnestaiword");await expect(popup).toContainText("Meaning not available offline");expect(calls).toHaveLength(1);await popup.getByRole("button",{name:"Search online",exact:true}).click();await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText("AI explanation");
+  const bounds=await popup.boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(844);await page.screenshot({path:"artifacts/search-online-result-mobile.png"});expect(page.url()).toBe(readerUrl);expect(context.pages()).toHaveLength(1);
+  await page.keyboard.press("Escape");expect(calls).toEqual(["dictionary:doomscrolling","dictionary:novelnestaiword","gemini:novelnestaiword"]);
   await context.setOffline(true);await page.reload();
   popup=await lookup("novelnestaiword");await expect(popup).toContainText("Parhne ka pur-sukoon kona.");await expect(popup).toContainText("saved for offline");await page.keyboard.press("Escape");
   popup=await lookup("doomscrolling");await expect(popup).toContainText("Continually reading distressing news online.");await page.keyboard.press("Escape");expect(calls).toHaveLength(3);
   await context.setOffline(false);
   await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("checkbox",{name:"Online dictionary fallback"}).uncheck();await page.getByRole("button",{name:"Close dialog"}).click();
-  popup=await lookup("novelnestdisabledword");await expect(popup).toContainText("Meaning not available offline");await page.keyboard.press("Escape");expect(calls).toHaveLength(3);
+  popup=await lookup("novelnestdisabledword");await expect(popup).toContainText("Meaning not available offline");await expect(popup.getByRole("button",{name:"Search online",exact:true})).toBeDisabled();await page.keyboard.press("Escape");expect(calls).toHaveLength(3);
   await page.getByRole("button",{name:"Reading settings"}).click();await page.getByRole("checkbox",{name:"Online dictionary fallback"}).check();await page.getByRole("button",{name:"Close dialog"}).click();
-  popup=await lookup("novelnestlimitword");await expect(popup).toContainText("Gemini’s usage limit");await expect(popup.getByRole("button",{name:"Add your meaning"})).toBeEnabled();await page.keyboard.press("Escape");
+  popup=await lookup("novelnestlimitword");await popup.getByRole("button",{name:"Search online",exact:true}).click();await expect(popup).toContainText("Gemini’s usage limit");await expect(popup.getByRole("button",{name:"Add your meaning"})).toBeEnabled();await expect(popup.getByRole("button",{name:"Search online",exact:true})).toBeEnabled();await page.keyboard.press("Escape");
 });

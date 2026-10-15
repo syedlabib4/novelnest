@@ -1,6 +1,13 @@
 import { cp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 
+// Vercel serves out/ and builds api/meaning.ts itself. Sites needs the separate
+// Worker artifact; its metadata is intentionally excluded from Vercel uploads.
+if (process.env.VERCEL === "1") {
+  console.log("Vercel build: static reader and native api/meaning.ts function.");
+  process.exit(0);
+}
+
 const hosting = JSON.parse(await readFile(".openai/hosting.json", "utf8"));
 if (hosting.static) throw new Error("Remove static from the hosting manifest when building the secret-backed Worker.");
 await mkdir("dist/server", { recursive: true }); await mkdir("dist/.openai", { recursive: true });

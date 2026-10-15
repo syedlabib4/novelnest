@@ -1,0 +1,14 @@
+.git
+.next
+.openai
+.sites-runtime
+.dictionary-source
+node_modules
+out
+dist
+artifacts
+test-results
+playwright-report
+*.tar.gz
+.env*
+!.env.example

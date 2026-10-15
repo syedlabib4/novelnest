@@ -104,6 +104,20 @@ The suite includes server tests for input validation, provider quotas, structure
 
 ## Deployment
 
+### GitHub and Vercel
+
+The private source repository is [syedlabib4/novelnest](https://github.com/syedlabib4/novelnest). Import that repository into Vercel. `vercel.json` selects the **Other** preset (`framework: null`), runs `npm ci` and `npm run build`, serves `out/`, and deploys `api/meaning.ts` as a native Node.js function. Use Node **24.x**. The static frontend remains generated with Next.js; the separate function is needed because a pure Next.js static export cannot contain an App Router POST endpoint.
+
+Configure `GEMINI_API_KEY` as a **secret/sensitive** variable in Production and Preview, and `GEMINI_MODEL=gemini-3.5-flash-lite` as a normal configuration variable. These are runtime-only server values. No key belongs in the repository or a `NEXT_PUBLIC_*` variable. Vercel applies environment changes to subsequent deployments. The Gemini handler shares the tested implementation used by the Sites Worker, including input checks, provider timeouts, and safe quota/error responses.
+
+Vercel Git integration deploys pushes to the production branch and creates previews for other branches. Keep deployment protection enabled for the personal app and its shared Gemini credential. The in-memory request limit is best-effort, not a distributed security boundary; public access needs appropriate authentication/quota controls first. The repository itself stays private independently of website access.
+
+The Vercel build skips the Sites artifact-packaging step; `out/` and the native `/api/meaning` function are the Vercel outputs. `/sw.js` is explicitly served with revalidation headers so app updates can install. The `.vercelignore` excludes local state, builds, and credentials from CLI uploads. A local `.vercel/` project link is also ignored.
+
+Browser data is scoped to the website origin. A new `vercel.app` URL has its own local shelf: import the original PDF there and export important vocabulary from the old Site before moving. The old Site's stored data is preserved in its browser origin.
+
+### Sites and other hosts
+
 The Sites deployment uses **`dist/server/index.js`** and **`dist/client/`**, with an `ASSETS` binding declared by `dist/server/wrangler.json`. The source hosting manifest preserves the existing Site identity and has no `static` declaration because Gemini requires a server. Configure `GEMINI_API_KEY` as a secret and `GEMINI_MODEL` as an optional runtime variable before deployment. Never put either secret value in a `NEXT_PUBLIC_*` variable.
 
 For an independent static-only deployment, upload `out/` to an HTTPS host with directory index support. Offline and free dictionary features work; Gemini needs the provided Worker endpoint or an equivalent secure backend at `/api/meaning`. Serve `/sw.js` with `Cache-Control: no-cache`, use correct MIME types including `.mjs`, and preserve root-relative paths. Do not return HTML for missing dictionary/JS files.

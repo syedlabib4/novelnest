@@ -1,6 +1,19 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 
+test("Ctrl+F toggles browser fullscreen while reading", async ({ page }) => {
+  await page.route("**/api/books**", route => route.fulfill({ status: 503, json: { configured: false } }));
+  await page.goto("/");
+  await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
+  await expect(page.locator('[data-book-page="1"] .pdf-page-stage')).toHaveAttribute("data-rendered", "true");
+  await page.keyboard.press("Control+f");
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
+  expect(Math.abs((await page.locator('[data-book-page="1"]').boundingBox())!.y)).toBeLessThan(2);
+  await page.screenshot({ path: "artifacts/reader-fullscreen-preview.png" });
+  await page.keyboard.press("Control+f");
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+});
+
 test("full-width pages scroll vertically and the current page survives reload", async ({ page }) => {
   await page.route("**/api/books**", route => route.fulfill({ status: 503, json: { configured: false } }));
   await page.setViewportSize({ width: 1440, height: 960 });

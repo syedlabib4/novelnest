@@ -15,7 +15,16 @@ const origin = share.origin, cookies = new Map(); let id;
 function acceptCookies(response) { for (const value of response.headers.getSetCookie()) { const pair = value.split(";", 1)[0], at = pair.indexOf("="); cookies.set(pair.slice(0, at), pair.slice(at + 1)); } }
 const headers = () => ({ Cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join("; "), Origin: origin });
 async function request(method, path, body, token) {
-  return fetch(origin + path, { method, headers: { ...headers(), ...(body && !Buffer.isBuffer(body) ? { "Content-Type": "application/json" } : {}), ...(token ? { "x-upload-token": token } : {}) }, ...(body ? { body: Buffer.isBuffer(body) ? body : JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000), redirect: "manual" });
+  let url = new URL(path, origin);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await fetch(url, { method, headers: { ...headers(), ...(body && !Buffer.isBuffer(body) ? { "Content-Type": "application/json" } : {}), ...(token ? { "x-upload-token": token } : {}) }, ...(body ? { body: Buffer.isBuffer(body) ? body : JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60000), redirect: "manual" });
+    acceptCookies(response);
+    if (![307, 308].includes(response.status)) return response;
+    const next = new URL(response.headers.get("location"), url);
+    if (next.origin !== origin) throw new Error("Verification API redirected outside the deployment.");
+    url = next;
+  }
+  throw new Error("Verification API redirected too many times.");
 }
 async function data(response, expected) { if (response.status !== expected) throw new Error(`Verification request returned HTTP ${response.status} instead of ${expected}.`); return response.json(); }
 try {

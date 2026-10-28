@@ -38,7 +38,7 @@ Atlas credentials are used only by server modules. The database user needs read/
 
 VerticalBook opens one shared PDF.js document. Page placeholders preserve the continuous layout while canvases/text layers are rendered only near the viewport. Scrolling updates the current page and saves a page-relative offset; reopening restores that position. The page indicator can jump to a page or PDF table-of-contents entry. PDF zoom ranges from 75% to 300%, with horizontal movement contained inside a zoomed page.
 
-The original PDF layout, images and fonts are preserved. Desktop pages keep the full-width layout with a small outer margin. Settings and chat float over the book instead of shrinking its width. Browser Back returns to the library.
+The original PDF layout, images and fonts are preserved. Desktop pages keep the full-width layout with a small outer margin. Settings and chat float over the book instead of shrinking its width. Ctrl+F toggles browser fullscreen while reading, replacing Find on the reader page; Escape also exits fullscreen. Browser Back returns to the library.
 
 Tap a native PDF word for its offline meaning, or hold to select/copy text and request an explanation. Scans offer optional on-device English OCR; first use needs the recognition assets to download. OCR word positions and text are cached locally. Recognized text on cloud books is sent to the cloud text store when connected so chat can use it. A question also retries synchronization of recognized text on the current page.
 

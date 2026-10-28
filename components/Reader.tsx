@@ -42,6 +42,21 @@ export function Reader() {
   }, []);
   const bookId = novel?.id;
   useEffect(() => {
+    if (!bookId) return;
+    const fullscreen = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "f" || event.isComposing) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      const action = document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen?.();
+      if (!action) { toast("Use F11 to enter fullscreen in this browser."); return; }
+      void action.catch(() => toast("Fullscreen could not open. Try F11 instead."));
+    };
+    window.addEventListener("keydown", fullscreen);
+    return () => window.removeEventListener("keydown", fullscreen);
+  }, [bookId, toast]);
+  useEffect(() => {
     const previous = history.scrollRestoration;
     history.scrollRestoration = "manual";
     return () => { history.scrollRestoration = previous; };

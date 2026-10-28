@@ -58,7 +58,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
   };
   const available = online && preferences.onlineLookup && preferences.aiLookup;
   return <>
-    <button ref={toggle} className="book-chat-toggle" aria-label={open ? "Close book chat" : "Open book chat"} aria-expanded={open} aria-controls="book-chat-panel" onClick={() => setOpen(value => !value)}><MessageCircle size={19} /><span>Ask about this book</span></button>
+    <button ref={toggle} className="book-chat-toggle" aria-label={open ? "Close book chat" : "Open book chat"} aria-expanded={open} aria-controls="book-chat-panel" onClick={() => setOpen(value => !value)}>Ask</button>
     {open && <aside ref={panel} id="book-chat-panel" className="book-chat-panel" aria-label="Book companion" data-reader-chat>
       <div className="book-chat-heading"><div><span className="eyebrow">YOUR BOOK COMPANION</span><h2>A little clarity.</h2></div><button className="icon-button" aria-label="Close book chat panel" onClick={() => { setOpen(false); toggle.current?.focus(); }}><X size={21} /></button></div>
       <div className="book-chat-book"><BookOpen size={17} /><span>{novel.title}</span></div>

@@ -52,7 +52,6 @@ test("every touch hold exposes independent grips that extend both ends across PD
   sheet.drawText("The moon watches from above.", { x: 60, y: 580, size: 20 });
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "drag-grips.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) });
   await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
-  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
   await page.locator(".pdf-page-stage[data-reader-active]").evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
   const session = await context.newCDPSession(page);

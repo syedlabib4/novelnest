@@ -111,6 +111,8 @@ test("the simplified library and reader have no vocabulary or redundant navigati
   for (const name of ["Back to library", "Open vocabulary"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reading settings" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open book chat", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open book chat", exact: true })).toHaveText("Ask");
+  await expect(page.locator(".book-chat-toggle svg,.pdf-zoom-controls")).toHaveCount(0);
   await page.screenshot({ path: "artifacts/simplified-reader-preview.png" });
 });
 

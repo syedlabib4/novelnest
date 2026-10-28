@@ -2,7 +2,7 @@ import { type Page } from "@playwright/test";
 export async function waitForPdfLayout(page: Page) {
   await page.waitForFunction(() => {
     const stage = document.querySelector<HTMLElement>(".pdf-page-stage[data-reader-active]"), host = stage?.closest(".pdf-page-view");
-    const zoom = parseFloat(document.querySelector('[aria-label="Reset PDF zoom"]')?.textContent || "100") / 100;
+    const zoom = JSON.parse(localStorage.getItem("novelnest-preferences") || "{}").pdfZoom || 1;
     return !!stage && !!host && stage.dataset.rendered === "true" && Math.abs(stage.getBoundingClientRect().width - host.getBoundingClientRect().width * zoom) < 1;
   });
 }

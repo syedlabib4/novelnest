@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, LoaderCircle, Minus, Plus, Settings2 } from "lucide-react";
+import { ArrowRight, BookOpen, LoaderCircle, Settings2 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { Brand } from "./Shell";
 import { Dialog } from "./Dialog";
@@ -17,7 +17,7 @@ import { useReadingClock } from "./useReadingClock";
 import { ReadingAtmosphere } from "./ReadingAtmosphere";
 
 export function Reader() {
-  const { novel, setNovel, loaded, choosePdf, preferences, setPreferences, showSettings, toast } = useApp();
+  const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
   useReadingClock(Boolean(loaded && novel));
   const [anchor, setAnchor] = useState<WordAnchor | null>(null), [navigation, setNavigation] = useState(false), [jump, setJump] = useState("1"), [search, setSearch] = useState("");
   const [selectedPassage, setSelectedPassage] = useState<string | null>(null);
@@ -90,7 +90,6 @@ export function Reader() {
     void savePosition(book.id, number, 0).catch(e => toast(storageError(e)));
     setNavigation(false); closeDefinition();
   }, [setNovel, toast, closeDefinition, preferences.pageTransitions]);
-  const changeZoom = (value: number) => { closeDefinition(); window.getSelection()?.removeAllRanges(); setPreferences({ ...preferences, pdfZoom: Math.max(.75, Math.min(3, value)) }); };
   if (!loaded) return <div className="reader-loading"><LoaderCircle className="spin" /><p>Finding your place in the story…</p></div>;
   if (!novel) return <div className="reader-empty"><Brand /><BookOpen size={54} strokeWidth={1} /><h1>A story is waiting for you.</h1><p>Upload a book to start reading.</p><button className="button primary" onClick={choosePdf}>Choose a PDF<ArrowRight size={17} /></button></div>;
   return <div className={"reader-layout " + (preferences.pageTransitions ? "page-transitions" : "")}>
@@ -101,7 +100,6 @@ export function Reader() {
     </main>
     <footer className="reader-footer"><div className="reader-footer-inner"><div className="page-center-controls">
       <button className="page-location" aria-label="Go to page" onClick={() => { setJump(String(novel.currentPage)); setNavigation(true); }}><span>{novel.currentPage} <i>/ {novel.pageCount}</i></span></button>
-      <div className="pdf-zoom-controls" role="group" aria-label="PDF zoom"><button className="icon-button" aria-label="Zoom out" disabled={preferences.pdfZoom <= .75} onClick={() => changeZoom(preferences.pdfZoom - .25)}><Minus size={15} /></button><button className="zoom-percentage" aria-label="Reset PDF zoom" title="Reset to fit width" onClick={() => changeZoom(1)}>{Math.round(preferences.pdfZoom * 100)}%</button><button className="icon-button" aria-label="Zoom in" disabled={preferences.pdfZoom >= 3} onClick={() => changeZoom(preferences.pdfZoom + .25)}><Plus size={15} /></button></div>
     </div></div></footer>
     <BookChat key={novel.id} novel={novel} onPage={go} />
     <SelectionActions onSelect={closeDefinition} onExplain={text => { closeDefinition(); setSelectedPassage(text); }} />

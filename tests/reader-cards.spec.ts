@@ -3,16 +3,15 @@ import { test, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
-test("bottom zoom buttons enlarge the PDF, persist offline and keep word taps stable", async ({ page, context }) => {
+test("a saved PDF magnification remains readable offline without zoom buttons", async ({ page, context }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem("novelnest-preferences")) localStorage.setItem("novelnest-preferences", JSON.stringify({ pdfZoom: 1.5 })); });
   await page.goto("/"); await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true", { timeout: 90000 });
   const pdf = await PDFDocument.create();
   for (let i = 0; i < 2; i++) pdf.addPage([600, 800]).drawText("Anna thought the garden looked quiet.", { x: 60, y: 650, size: 20 });
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "button-zoom.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) });
   await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
-  const fit = (await page.locator(".pdf-page-stage[data-reader-active]").boundingBox())!.width;
-  const reset = page.getByRole("button", { name: "Reset PDF zoom", exact: true }); await expect(reset).toHaveText("100%");
-  await page.getByRole("button", { name: "Zoom in", exact: true }).click(); await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-  await expect(reset).toHaveText("150%");
+  const fit = (await page.locator(".pdf-page-view").first().boundingBox())!.width;
+  await expect(page.getByRole("group", { name: "PDF zoom" })).toHaveCount(0);
   await expect.poll(async () => (await page.locator(".pdf-page-stage[data-reader-active]").boundingBox())!.width / fit).toBeCloseTo(1.5, 1);
   await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -28,13 +27,9 @@ test("bottom zoom buttons enlarge the PDF, persist offline and keep word taps st
   await page.touchscreen.tap(point.x, point.y);
   const popup = page.getByRole("dialog", { name: "Meaning of garden", exact: true }); await expect(popup).toBeVisible(); await page.waitForTimeout(700); await expect(popup).toBeVisible();
   await expect(page.getByRole("toolbar", { name: "Selected text actions" })).toHaveCount(0); await page.keyboard.press("Escape");
-  await context.setOffline(true); await page.reload(); await expect(reset).toHaveText("150%"); await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
-  await goToPage(page, 2); await expect(page.locator(".pdf-page-stage[data-reader-active]")).toHaveAttribute("data-page", "2"); await expect(reset).toHaveText("150%");
-  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom out", exact: true }).click();
-  await expect(reset).toHaveText("75%"); await expect(page.getByRole("button", { name: "Zoom out", exact: true })).toBeDisabled();
-  for (let i = 0; i < 9; i++) await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-  await expect(reset).toHaveText("300%"); await expect(page.getByRole("button", { name: "Zoom in", exact: true })).toBeDisabled();
-  await reset.click(); await expect(reset).toHaveText("100%"); await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
+  await context.setOffline(true); await page.reload(); await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
+  await goToPage(page, 2); await expect(page.locator(".pdf-page-stage[data-reader-active]")).toHaveAttribute("data-page", "2");
+  await expect.poll(async () => (await page.locator(".pdf-page-stage[data-reader-active]").boundingBox())!.width / fit).toBeCloseTo(1.5, 1);
 });
 test("a delayed browser selection after a short tap cannot replace the meaning card; a deliberate hold still selects", async ({ page, context }) => {
   await page.goto("/"); await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true", { timeout: 90000 });

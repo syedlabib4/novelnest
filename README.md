@@ -1,6 +1,6 @@
 # NovelNest
 
-A full-width, vertically scrolling PDF reader for Aisha, with a private two-book cloud shelf and a Gemini book companion. The library has a full-width layout with a serif NovelNest heading and Settings at the top right. The PDF starts at the top of the reader window and ends without extra space below the final page. Small corner controls open Settings and book chat; a page indicator and PDF zoom remain available. There is no vocabulary notebook, Focus mode, Previous/Next navigation, bookmark/highlight toolbar, promotional how-to section, install/help links, offline dictionary promotion or Roman Urdu controls. Settings offers Warm paper, Baby pink, Nightfall and Jet black themes.
+A full-width, vertically scrolling PDF reader for Aisha, with a private two-book cloud shelf and a Gemini book companion. The library has a full-width layout with a serif NovelNest heading and Settings at the top right. The PDF starts at the top of the reader window and ends without extra space below the final page. Small corner controls open Settings and book chat; a page indicator remains available, and the chat button simply says Ask. There is no vocabulary notebook, Focus mode, Previous/Next navigation, bookmark/highlight toolbar, promotional how-to section, install/help links, offline dictionary promotion or Roman Urdu controls. Settings offers Warm paper, Baby pink, Nightfall and Jet black themes.
 
 ## Run locally
 
@@ -36,7 +36,7 @@ Atlas credentials are used only by server modules. The database user needs read/
 
 ## Read vertically
 
-VerticalBook opens one shared PDF.js document. Page placeholders preserve the continuous layout while canvases/text layers are rendered only near the viewport. Scrolling updates the current page and saves a page-relative offset; reopening restores that position. The page indicator can jump to a page or PDF table-of-contents entry. PDF zoom ranges from 75% to 300%, with horizontal movement contained inside a zoomed page.
+VerticalBook opens one shared PDF.js document. Page placeholders preserve the continuous layout while canvases/text layers are rendered only near the viewport. Scrolling updates the current page and saves a page-relative offset; reopening restores that position. The page indicator can jump to a page or PDF table-of-contents entry. The floating zoom controls have been removed; existing saved magnification is preserved.
 
 The original PDF layout, images and fonts are preserved. Desktop pages keep the full-width layout with a small outer margin. Settings and chat float over the book instead of shrinking its width. Ctrl+F toggles browser fullscreen while reading, replacing Find on the reader page; Escape also exits fullscreen. Browser Back returns to the library.
 

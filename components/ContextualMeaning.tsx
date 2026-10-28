@@ -51,7 +51,6 @@ export function ExplanationPanel({ text, type, word = "", autoExplain = false }:
     {result && <div className="context-result" aria-live="polite">
       {type === "sentence" && <div className="context-word-sense"><span className="definition-label">“{word}” HERE</span><p>{result.wordMeaning}</p></div>}
       <div className="meaning-card explanation-english"><span className="definition-label">SIMPLE ENGLISH</span><p>{result.simpleEnglish}</p></div>
-      <div className="roman-definition meaning-card"><span className="definition-label">ROMAN URDU</span><p>{result.romanUrdu}</p></div>
       <p className="ai-help-status">Gemini · {savedOffline ? "saved on this device for offline reading" : "AI explanation"}. AI can make mistakes.</p>
     </div>}
     {notice && <p className="ai-help-status" role="status">{notice}</p>}

@@ -6,6 +6,9 @@ try { process.loadEnvFile(".env.local"); } catch (error) { if (error.code !== "E
 const root = resolve("out");
 const source = await readFile("hosting-worker/index.js", "utf8");
 const { default: worker } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { handleBooks } = await import("../server/books.mjs");
+const { handleChat } = await import("../server/chat.mjs");
+const cloudEnv = process.argv.includes("--local-only") ? { ...process.env, MONGODB_URI: "" } : process.env;
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".pdf": "application/pdf", ".wasm": "application/wasm", ".txt": "text/plain", ".md": "text/plain" };
 const assets = { async fetch(request) {
   if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status:405 });
@@ -21,9 +24,10 @@ const assets = { async fetch(request) {
 const server = createServer(async (req, res) => {
   try {
     const chunks = []; let length = 0;
-    for await (const chunk of req) { length += chunk.length; if (length > 24576) { res.writeHead(413); res.end("Request too large"); return; } chunks.push(chunk); }
+    for await (const chunk of req) { length += chunk.length; if (length > 1200000) { res.writeHead(413); res.end("Request too large"); return; } chunks.push(chunk); }
     const request = new Request(`http://${req.headers.host || "localhost:3000"}${req.url}`, { method:req.method, headers:req.headers, ...(!["GET", "HEAD"].includes(req.method) ? { body:Buffer.concat(chunks) } : {}) });
-    const response = await worker.fetch(request, { ASSETS:assets, GEMINI_API_KEY:process.env.GEMINI_API_KEY, GEMINI_MODEL:process.env.GEMINI_MODEL });
+    const pathname = new URL(request.url).pathname;
+    const response = pathname === "/api/books" ? await handleBooks(request, cloudEnv) : pathname === "/api/chat" ? await handleChat(request, cloudEnv) : await worker.fetch(request, { ASSETS:assets, GEMINI_API_KEY:process.env.GEMINI_API_KEY, GEMINI_MODEL:process.env.GEMINI_MODEL });
     res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));
   } catch { res.writeHead(500); res.end("Preview request failed."); }
 });

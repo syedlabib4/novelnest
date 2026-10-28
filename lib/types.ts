@@ -1,7 +1,8 @@
-export type Theme = "sepia" | "pink" | "dark";
+export type Theme = "sepia" | "pink" | "dark" | "black";
 export interface Preferences { theme: Theme; fontSize: number; lineHeight: number; font: "serif" | "sans"; onlineLookup: boolean; aiLookup: boolean; pdfZoom: number; readingAmbience: "theme" | "rain" | "stars" | "off"; pageTransitions: boolean }
 export const defaultPreferences: Preferences = { theme: "sepia", fontSize: 20, lineHeight: 1.9, font: "serif", onlineLookup: true, aiLookup: true, pdfZoom: 1, readingAmbience: "theme", pageTransitions: true };
 export interface Novel {
+  cloud?: boolean;
   id: string; title: string; filename: string; size: number;
   pageCount: number; currentPage: number; scroll: number; addedAt: string;
   pdf: Blob; outline: { title: string; page: number }[];

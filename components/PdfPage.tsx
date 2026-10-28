@@ -9,7 +9,7 @@ import { contextAt, pdfContextText } from "@/lib/context";
 import { selectionText, wordSelectionAt } from "@/lib/reader-selection";
 import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent, selectReadingWord } from "@/lib/reader-interaction";
 
-export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: Novel; page: ReadingPage; zoom: number; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
+export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sharedDocument, active = true, aspectRatio = 1.414 }: { novel: Novel; page: ReadingPage; zoom: number; active?: boolean; aspectRatio?: number; document?: PDFDocumentProxy; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
   const host = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), textHost = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null), ocrAbort = useRef<AbortController | null>(null);
   const nativeText = useRef("");
@@ -24,11 +24,12 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: No
     let text = ""; const fallback = words.map(word => { const start = text.length; text += word.text + " "; return start; });
     return { text, offsets: fallback };
   }, [page]);
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null), [width, setWidth] = useState(0);
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(sharedDocument ?? null), [width, setWidth] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 }), [rendering, setRendering] = useState(true), [hasText, setHasText] = useState(false);
   const [error, setError] = useState(""), [ocrError, setOcrError] = useState(""), [ocrBusy, setOcrBusy] = useState(false), [progress, setProgress] = useState(0);
   const current = useRef({ book: novel.id, page: page.number }); current.current = { book: novel.id, page: page.number };
   useEffect(() => {
+    if (sharedDocument) { setDoc(sharedDocument); return; }
     let active = true; let task: ReturnType<typeof import("pdfjs-dist").getDocument> | undefined;
     setDoc(null); setError("");
     void (async () => {
@@ -39,7 +40,7 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: No
       const document = await task.promise; if (active) setDoc(document);
     })().catch(e => { if (active) setError(e instanceof Error ? e.message : "Couldn’t open the PDF page. Try reopening the book."); });
     return () => { active = false; void task?.destroy(); };
-  }, [novel.id, novel.pdf]);
+  }, [novel.id, novel.pdf, sharedDocument]);
   useEffect(() => {
     const element = host.current; if (!element) return;
     const observer = new ResizeObserver(() => setWidth(element.getBoundingClientRect().width));
@@ -127,11 +128,11 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized }: { novel: No
     finally { if (ocrAbort.current === controller && current.current.book === bookId && current.current.page === number) setOcrBusy(false); }
   };
   return <div ref={host} className="pdf-page-view">
-    <div ref={scrollHost} className="pdf-page-scroll" aria-label="PDF page viewport">
-    <div className="pdf-page-stage" style={{ width: size.width || "100%", height: size.height || undefined, aspectRatio: "1 / 1.414" }} data-page={page.number} data-rendered={!rendering && !error}>
-      <div ref={surface} className="pdf-canvas" />
-      <div ref={textHost} className="pdf-text-layer" onClick={lookup} {...pointerHandlers} />
-      {!hasText && page.ocr && <div ref={ocrHost} className="pdf-ocr-layer" onClick={lookup} {...pointerHandlers}>{page.ocr.words.map((word, index) => <span key={index} data-context-start={ocrModel.offsets[index]} style={{ left: `${word.x / page.ocr!.width * 100}%`, top: `${word.y / page.ocr!.height * 100}%`, width: `${word.width / page.ocr!.width * 100}%`, height: `${word.height / page.ocr!.height * 100}%`, fontSize: word.height / page.ocr!.height * size.height }}>{word.text} </span>)}</div>}
+    <div ref={scrollHost} className="pdf-page-scroll" aria-label="PDF page viewport" data-reader-active={active || undefined}>
+    <div className="pdf-page-stage" style={{ width: size.width || "100%", height: size.height || undefined, aspectRatio: `1 / ${aspectRatio}` }} data-page={page.number} data-rendered={!rendering && !error} data-reader-active={active || undefined}>
+      <div ref={surface} className="pdf-canvas" data-reader-active={active || undefined} />
+      <div ref={textHost} className="pdf-text-layer" onClick={lookup} {...pointerHandlers} data-reader-active={active || undefined} />
+      {!hasText && page.ocr && <div ref={ocrHost} className="pdf-ocr-layer" data-reader-active={active || undefined} onClick={lookup} {...pointerHandlers}>{page.ocr.words.map((word, index) => <span key={index} data-context-start={ocrModel.offsets[index]} style={{ left: `${word.x / page.ocr!.width * 100}%`, top: `${word.y / page.ocr!.height * 100}%`, width: `${word.width / page.ocr!.width * 100}%`, height: `${word.height / page.ocr!.height * 100}%`, fontSize: word.height / page.ocr!.height * size.height }}>{word.text} </span>)}</div>}
     </div>
     </div>
     {rendering && !error && <p className="pdf-page-status" role="status"><LoaderCircle className="spin" size={15} />Displaying page…</p>}

@@ -1,0 +1,79 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, BookOpen, LoaderCircle, MessageCircle, Square, Trash2, X } from "lucide-react";
+import { useApp } from "./AppProvider";
+import { get, getPage, put } from "@/lib/storage";
+import { prepareBookChat, syncRecognizedPage } from "@/lib/cloud-books";
+import type { Novel } from "@/lib/types";
+
+interface Message { role: "user" | "assistant"; content: string }
+function Answer({ text, pageCount, onPage }: { text: string; pageCount: number; onPage: (number: number) => void }) {
+  return text.split(/(\[p\.\s*\d+\])/g).map((part, index) => {
+    const match = part.match(/^\[p\.\s*(\d+)\]$/), number = Number(match?.[1]);
+    return match && number >= 1 && number <= pageCount ? <button key={index} className="chat-page-link" onClick={() => onPage(number)} aria-label={`Read page ${number}`}>{part}</button> : part;
+  });
+}
+export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: number) => void }) {
+  const { preferences, online, toast, setNovel } = useApp();
+  const [open, setOpen] = useState(false), [messages, setMessages] = useState<Message[]>([]), [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false), [status, setStatus] = useState(""), [error, setError] = useState(""), [coverage, setCoverage] = useState("");
+  const [spoilerSafe, setSpoilerSafe] = useState(false), [ready, setReady] = useState(false);
+  const [prepared, setPrepared] = useState(Boolean(novel.cloud));
+  const request = useRef<AbortController | null>(null), scroll = useRef<HTMLDivElement>(null), inputRef = useRef<HTMLTextAreaElement>(null), panel = useRef<HTMLElement>(null), toggle = useRef<HTMLButtonElement>(null);
+  const cacheKey = `book-chat:${novel.id}`;
+  useEffect(() => {
+    let live = true;
+    void get<Message[]>("state", cacheKey).then(saved => { if (live && Array.isArray(saved)) setMessages(saved.filter(message => ["user", "assistant"].includes(message.role) && typeof message.content === "string").slice(-40)); }).catch(() => {}).finally(() => { if (live) setReady(true); });
+    return () => { live = false; request.current?.abort(); };
+  }, [cacheKey]);
+  useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
+  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [messages, busy, open]);
+  useEffect(() => {
+    if (!open) return;
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); setOpen(false); toggle.current?.focus(); } };
+    const element = panel.current; element?.addEventListener("keydown", key);
+    return () => element?.removeEventListener("keydown", key);
+  }, [open]);
+  const save = (next: Message[]) => { setMessages(next); void put("state", cacheKey, next.slice(-40)).catch(() => toast("The chat could not be saved on this device.")); };
+  const ask = async (question = input) => {
+    const text = question.trim(); if (!text || busy || !ready || !online || !preferences.onlineLookup || !preferences.aiLookup) return;
+    const controller = new AbortController(); request.current = controller;
+    setBusy(true); setError(""); setInput(""); setStatus("Reading your book…");
+    const next: Message[] = [...messages, { role: "user", content: text }];
+    setMessages(next);
+    try {
+      if (!prepared) { await prepareBookChat(novel, controller.signal, setStatus); setPrepared(true); setNovel(previous => previous?.id === novel.id ? { ...previous, cloud: true } : previous); }
+      const currentPage = await getPage(novel.id, novel.currentPage);
+      if (currentPage?.ocr) await syncRecognizedPage(novel.id, currentPage);
+      setStatus("Thinking about your question…");
+      const response = await fetch("/api/chat", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookId: novel.id, messages: next.slice(-8).map(message => ({ ...message, content: message.content.slice(0, 4000) })), ...(spoilerSafe ? { throughPage: novel.currentPage } : {}) }), signal: controller.signal });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || typeof data?.answer !== "string") throw new Error(data?.error || "The book companion could not answer. Please retry.");
+      if (controller.signal.aborted) return;
+      save([...next, { role: "assistant", content: data.answer }]);
+      setCoverage(`${data.coverage === "selected passages" ? "Selected passages" : "Book text"} · ${data.readablePages}/${data.totalPages} pages with readable text`);
+    } catch (e) {
+      if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : "Chat is unavailable right now."); setMessages(messages); setInput(text); }
+    } finally { if (request.current === controller) { setBusy(false); setStatus(""); } }
+  };
+  const available = online && preferences.onlineLookup && preferences.aiLookup;
+  return <>
+    <button ref={toggle} className="book-chat-toggle" aria-label={open ? "Close book chat" : "Open book chat"} aria-expanded={open} aria-controls="book-chat-panel" onClick={() => setOpen(value => !value)}><MessageCircle size={19} /><span>Ask about this book</span></button>
+    {open && <aside ref={panel} id="book-chat-panel" className="book-chat-panel" aria-label="Book companion" data-reader-chat>
+      <div className="book-chat-heading"><div><span className="eyebrow">YOUR BOOK COMPANION</span><h2>A little clarity.</h2></div><button className="icon-button" aria-label="Close book chat panel" onClick={() => { setOpen(false); toggle.current?.focus(); }}><X size={21} /></button></div>
+      <div className="book-chat-book"><BookOpen size={17} /><span>{novel.title}</span></div>
+      <label className="book-chat-spoilers"><input type="checkbox" checked={spoilerSafe} onChange={e => setSpoilerSafe(e.target.checked)} />Avoid spoilers after page {novel.currentPage}</label>
+      <div ref={scroll} className="book-chat-messages" role="log" aria-label="Book conversation" aria-live="polite" aria-relevant="additions text">
+        {!messages.length && <div className="book-chat-welcome"><MessageCircle size={30} strokeWidth={1.3} /><h3>What’s on your mind?</h3><p>Explore the story, meet the characters, or make sense of a difficult idea.</p><div className="book-chat-suggestions">{["Give me a summary of this book.", "Who are the main characters or key people?", "What are the main themes and ideas?"].map(question => <button key={question} disabled={!available || busy || !ready} onClick={() => void ask(question)}>{question}</button>)}</div></div>}
+        {messages.map((message, index) => <article className={`book-chat-message ${message.role}`} key={index}><span className="chat-speaker">{message.role === "user" ? "YOU" : "BOOK COMPANION"}</span><div>{message.role === "assistant" ? <Answer text={message.content} pageCount={novel.pageCount} onPage={onPage} /> : message.content}</div></article>)}
+        {busy && <p className="book-chat-thinking" role="status"><LoaderCircle className="spin" size={16} />{status}</p>}
+      </div>
+      {error && <p className="book-chat-error" role="alert">{error}</p>}
+      <div className="book-chat-bottom">
+        {!available && <p className="small muted">{!online ? "You’re offline. Saved chat is still here; connect to ask a new question." : "Enable online lookup and Gemini in Reading settings to chat."}</p>}
+        <form className="book-chat-form" onSubmit={event => { event.preventDefault(); void ask(); }}><textarea ref={inputRef} aria-label="Ask about this book" placeholder="Ask anything about this book…" value={input} maxLength={2000} rows={2} disabled={busy || !ready} onChange={e => setInput(e.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} />{busy ? <button type="button" aria-label="Stop book answer" onClick={() => { request.current?.abort(); setBusy(false); setStatus(""); setMessages(messages.slice(0, -1)); }}><Square size={16} /></button> : <button type="submit" aria-label="Send book question" disabled={!available || !input.trim() || !ready}><ArrowUp size={19} /></button>}</form>
+        <div className="book-chat-footnote"><span>{coverage || "Uses this book’s text · AI can make mistakes"}</span><button aria-label="Clear book conversation" disabled={busy || !messages.length} title="Clear conversation" onClick={() => { save([]); setError(""); setCoverage(""); }}><Trash2 size={14} /></button></div>
+      </div>
+    </aside>}
+  </>;
+}

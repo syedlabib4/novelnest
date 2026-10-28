@@ -1,10 +1,30 @@
 import { type Page } from "@playwright/test";
+export async function waitForPdfLayout(page: Page) {
+  await page.waitForFunction(() => {
+    const stage = document.querySelector<HTMLElement>(".pdf-page-stage[data-reader-active]"), host = stage?.closest(".pdf-page-view");
+    const zoom = parseFloat(document.querySelector('[aria-label="Reset PDF zoom"]')?.textContent || "100") / 100;
+    return !!stage && !!host && stage.dataset.rendered === "true" && Math.abs(stage.getBoundingClientRect().width - host.getBoundingClientRect().width * zoom) < 1;
+  });
+}
+export async function goToPage(page: Page, number: number) {
+  await page.getByRole("button", { name: "Go to page", exact: true }).click();
+  await page.getByRole("spinbutton").fill(String(number));
+  await page.getByRole("button", { name: "Go", exact: true }).click();
+  await page.locator(`[data-book-page="${number}"] .pdf-page-stage[data-rendered="true"]`).waitFor();
+  await page.waitForFunction(number => {
+    const element = document.querySelector(`[data-book-page="${number}"]`); if (!element) return false;
+    const top = element.getBoundingClientRect().top;
+    const target = Math.min(scrollY + top, document.documentElement.scrollHeight - innerHeight);
+    return Math.abs(scrollY - target) < 3;
+  }, number);
+}
 export async function wordPoint(page: Page, word: string) {
-  await page.locator(".pdf-page-stage").filter({ has: page.locator("canvas") }).waitFor({ state: "visible" });
-  await page.locator('.pdf-page-stage[data-rendered="true"]').waitFor({ state: "visible" });
-  const paragraph = page.locator(".reading-content p").filter({ hasText: word }).first();
-  await paragraph.waitFor({ state: "attached" });
-  await paragraph.evaluate(element => { const details = element.closest("details"); if (details) details.open = true; element.scrollIntoView({ block: "center", behavior: "instant" }); });
+  await waitForPdfLayout(page);
+  await page.locator(".pdf-page-stage[data-reader-active]").filter({ has: page.locator("canvas") }).waitFor({ state: "visible" });
+  await page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]').waitFor({ state: "visible" });
+  const paragraph = page.locator(".pdf-text-layer[data-reader-active] span").filter({ hasText: new RegExp(word) }).first();
+  await paragraph.waitFor({ state: "visible" });
+  await paragraph.evaluate(element => element.scrollIntoView({ block: "center", behavior: "instant" }));
   return paragraph.evaluate((el, target) => {
     const start = el.textContent!.indexOf(target);
     const boundary = (offset: number): [Node, number] => {

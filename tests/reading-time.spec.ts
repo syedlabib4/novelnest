@@ -7,14 +7,14 @@ test("reading time counts active reading, pauses away, and persists offline on t
     Object.defineProperty(document, "hasFocus", { value: () => !(window as unknown as { away: boolean }).away });
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Ready for offline" })).toBeVisible({ timeout: 90000 });
+  await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true", { timeout: 90000 });
   const card = page.getByRole("region", { name: "Your Reading Progress" });
   await expect(card.locator("dd")).toHaveText(["0m", "0m", "0m"]);
   await page.clock.install({ time: new Date(2026, 9, 15, 12) });
   await page.clock.runFor(65000);
   await expect(card.locator("dd")).toHaveText(["0m", "0m", "0m"]); // Library time never counts.
   await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
-  await expect(page.locator(".pdf-text-layer")).toContainText("universally acknowledged");
+  await expect(page.locator(".pdf-text-layer[data-reader-active]")).toContainText("universally acknowledged");
   await page.clock.runFor(65000);
   await page.evaluate(() => { (window as unknown as { away: boolean }).away = true; window.dispatchEvent(new Event("blur")); });
   const total = () => page.evaluate(async () => {
@@ -29,7 +29,7 @@ test("reading time counts active reading, pauses away, and persists offline on t
   await page.clock.runFor(65000);
   await expect.poll(total).toBeGreaterThanOrEqual(120000);
   await context.setOffline(true);
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.goBack();
   await expect(card.locator("dd")).toHaveText(["2m", "2m", "2m"]);
   await page.reload(); await expect(card.locator("dd")).toHaveText(["2m", "2m", "2m"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

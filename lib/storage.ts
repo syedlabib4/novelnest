@@ -143,6 +143,7 @@ export async function deleteBook(id: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["books", "bookPages", "annotations", "state"], "readwrite");
     tx.objectStore("books").delete(id);
+    tx.objectStore("state").delete(`book-chat:${id}`);
     tx.objectStore("bookPages").delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
     const annotations = tx.objectStore("annotations").index("bookId").openCursor(IDBKeyRange.only(id));
     annotations.onsuccess = () => { const cursor = annotations.result; if (cursor) { cursor.delete(); cursor.continue(); } };
@@ -174,6 +175,14 @@ export async function saveAnnotation(annotation: Annotation): Promise<void> {
   });
 }
 export const getCustom = (word: string) => get<Meaning>("custom", word);
+export async function markCloudBook(id: string): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("books", "readwrite"), store = tx.objectStore("books"), request = store.get(id);
+    request.onsuccess = () => { if (request.result) store.put({ ...request.result, cloud: true }, id); };
+    tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
 export function storageError(error: unknown): string {
   if (error instanceof DOMException && error.name === "QuotaExceededError") return "Your device is low on storage. Free up some space, then try again. Your previous novel is still safe.";
   return error instanceof Error ? error.message : "Couldn’t access local storage. Check your browser’s storage settings and try again.";

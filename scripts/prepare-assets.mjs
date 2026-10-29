@@ -22,12 +22,12 @@ const chunk = (name, data) => { const type = Buffer.from(name), size = Buffer.al
 function icon(size) {
   const pixels = Buffer.alloc((size * 4 + 1) * size);
   const lineDistance = (x, y, x1, y1, x2, y2) => { const dx = x2-x1, dy = y2-y1; const t = Math.max(0, Math.min(1, ((x-x1)*dx+(y-y1)*dy)/(dx*dx+dy*dy))); return Math.hypot(x-x1-t*dx, y-y1-t*dy); };
-  const lines = [[.25,.30,.25,.66],[.25,.30,.36,.29],[.36,.29,.5,.35],[.5,.35,.64,.29],[.64,.29,.75,.30],[.75,.30,.75,.66],[.25,.66,.37,.66],[.37,.66,.5,.72],[.5,.72,.63,.66],[.63,.66,.75,.66],[.5,.35,.5,.72],[.31,.41,.42,.44],[.31,.51,.42,.54],[.58,.44,.69,.41],[.58,.54,.69,.51],[.5,.2,.5,.24]];
+  const lines = [[17/64,44/64,17/64,18/64],[17/64,18/64,32/64,28/64],[32/64,28/64,47/64,18/64],[47/64,18/64,47/64,44/64],[47/64,44/64,32/64,54/64],[32/64,54/64,17/64,44/64],[32/64,28/64,32/64,54/64]];
   for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
     const px=(x+.5)/size, py=(y+.5)/size;
     const distance = Math.min(...lines.map(l=>lineDistance(px,py,...l)));
-    const coverage = Math.max(0,Math.min(1,(.012-distance)*size+.5));
-    const color = [66,88,64].map((v,i)=>Math.round(v+([245,240,223][i]-v)*coverage));
+    const coverage = Math.max(0,Math.min(1,(.027-distance)*size+.5));
+    const color = [20,33,25].map((v,i)=>Math.round(v+([216,234,203][i]-v)*coverage));
     const at=y*(size*4+1)+1+x*4; pixels[at]=color[0]; pixels[at+1]=color[1]; pixels[at+2]=color[2]; pixels[at+3]=255;
   }
   const header=Buffer.alloc(13);header.writeUInt32BE(size);header.writeUInt32BE(size,4);header[8]=8;header[9]=6;

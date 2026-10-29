@@ -16,6 +16,7 @@ test("books keep independent reading positions and can be removed from the simpl
   second.addPage().drawText("The stars shine above the garden.", { x: 40, y: 700, size: 14 });
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "moonlight.pdf", mimeType: "application/pdf", buffer: Buffer.from(await second.save()) });
   await goToPage(page, 2); await page.goBack(); await expect(page.locator(".shelf-book")).toHaveCount(2);
+  await expect(page.locator(".shelf-book .home-book-cover img")).toHaveCount(2);
   await context.setOffline(true);
   await page.getByRole("button", { name: "Read Pride and Prejudice", exact: true }).click();
   await expect(page.locator(".page-location>span")).toHaveText("2 / 3"); await page.goBack();

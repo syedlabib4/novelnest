@@ -151,6 +151,7 @@ export async function deleteBook(id: string): Promise<void> {
     const tx = db.transaction(["books", "bookPages", "annotations", "state"], "readwrite");
     tx.objectStore("books").delete(id);
     tx.objectStore("state").delete(`book-chat:${id}`);
+    tx.objectStore("state").delete(`book-cover:${id}`);
     tx.objectStore("bookPages").delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
     const annotations = tx.objectStore("annotations").index("bookId").openCursor(IDBKeyRange.only(id));
     annotations.onsuccess = () => { const cursor = annotations.result; if (cursor) { cursor.delete(); cursor.continue(); } };

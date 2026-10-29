@@ -1,5 +1,5 @@
 {
-  "id": "/", "name": "NovelNest — Offline Novel Reader", "short_name": "NovelNest",
+  "id": "/", "name": "NovelNest — Read Freely", "short_name": "NovelNest",
   "description": "Read more. Learn every word.", "start_url": "/", "scope": "/",
   "display": "standalone", "background_color": "#f6f5f0", "theme_color": "#425840",
   "lang": "en", "icons": [

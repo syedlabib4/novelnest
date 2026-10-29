@@ -17,6 +17,7 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       const send = value => { if (!abort.signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(value) + "\n")); };
       let sent = false;
       try {
+        send({ type: "status", status: "thinking" });
         const response = await handleChat(inner, env, { ...dependencies, streamSignal: abort.signal, onChunk: text => { sent = true; send({ type: "delta", text }); } });
         const data = await response.json();
         if (!response.ok) send({ type: "error", error: data.error });
@@ -24,7 +25,7 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       } catch { send({ type: "error", error: "The reply was interrupted. Please retry." }); }
       finally { if (!abort.signal.aborted) controller.close(); }
     }, cancel() { abort.abort(); } });
-    return new Response(body, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+    return new Response(body, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "Content-Encoding": "identity", "X-Accel-Buffering": "no" } });
   }
   const started = Date.now(); let firstText = 0, emitted = false, activeProvider = "none";
   try {

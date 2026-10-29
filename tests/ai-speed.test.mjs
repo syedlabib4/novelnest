@@ -24,7 +24,9 @@ test("chat emits text before generation completes and respects the spoiler bound
     yield { type: "text-delta", text: "AVG calculates " }; await gate; yield { type: "text-delta", text: "the average. [p. 41]" };
   })() }) });
   const reader = response.body.getReader();
-  assert.match(new TextDecoder().decode((await reader.read()).value), /AVG calculates/);
+  let first = "";
+  while (!first.includes("AVG calculates")) first += new TextDecoder().decode((await reader.read()).value);
+  assert.match(first, /AVG calculates/);
   release(); let rest = ""; while (true) { const chunk = await reader.read(); if (chunk.done) break; rest += new TextDecoder().decode(chunk.value); }
   assert.match(rest, /"type":"done"/); assert.match(rest, /firstTextMs/);
 });

@@ -23,7 +23,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
     void get<Message[]>("state", cacheKey).then(saved => { if (live && Array.isArray(saved)) setMessages(saved.filter(message => ["user", "assistant"].includes(message.role) && typeof message.content === "string").slice(-40)); }).catch(() => {}).finally(() => { if (live) setReady(true); });
     return () => { live = false; request.current?.abort(); };
   }, [cacheKey]);
-  useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
+  useEffect(() => { if (open) { inputRef.current?.focus(); void import("./ChatAnswer"); } }, [open]);
   useEffect(() => {
     const container = scroll.current; if (!container || !open) return;
     const last = container.querySelector<HTMLElement>(".book-chat-message:last-of-type");

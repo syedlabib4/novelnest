@@ -16,6 +16,6 @@ interface SavedPassage { id: string; bookId: string; page: number; quote: string
 export interface Bookmark extends SavedPassage { kind: "bookmark"; scroll: number }
 export interface PassageHighlight extends SavedPassage { kind: "highlight"; start: TextPoint; end: TextPoint; color: HighlightColor }
 export type Annotation = Bookmark | PassageHighlight;
-export interface Meaning { word: string; definition: string; romanUrdu: string; source: "custom" | "WordNet" | "Webster’s dictionary" | "Free Dictionary API" | "Gemini AI" | "Groq AI" | "OpenRouter AI" | "NovelNest" | "unavailable"; matchedWord?: string; attribution?: { name: string; url: string }[] }
+export interface Meaning { word: string; definition: string; romanUrdu: string; source: "custom" | "WordNet" | "Webster’s dictionary" | "Free Dictionary API" | "Gemini AI" | "Groq AI" | "OpenRouter AI" | "Mistral AI" | "Cloudflare AI" | "NovelNest" | "unavailable"; matchedWord?: string; attribution?: { name: string; url: string }[] }
 export interface Vocabulary extends Meaning { note: string; savedAt: string }
 export interface DictionaryStatus { state: "loading" | "ready" | "error"; progress: number; count: number; error?: string }

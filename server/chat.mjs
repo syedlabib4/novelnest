@@ -1,5 +1,5 @@
 import { generateText } from "ai";
-import { requestGroq, requestOpenRouter, AiProviderError } from "../hosting-worker/index.js";
+import { backupProviders, mistralEnabled, cloudflareEnabled, AiProviderError } from "../hosting-worker/index.js";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { database } from "./database.mjs";
 import { HttpError, json, checkOrigin, bodyJson } from "./http.mjs";
@@ -8,12 +8,14 @@ import { buildBookContext } from "./book-context.mjs";
 const calls = new Map();
 export async function handleChat(request, env = process.env, dependencies = {}) {
   try {
+    const providerSignal = AbortSignal.any([request.signal, AbortSignal.timeout(55000)]);
+    const providerRequest = { signal: providerSignal };
     checkOrigin(request);
     if (request.method !== "POST") throw new HttpError(405, "Send a question about your book.");
     const input = await bodyJson(request, 40000);
     if (!input || typeof input.bookId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(input.bookId) || !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 16 || input.messages.some(message => !["user", "assistant"].includes(message?.role) || typeof message.content !== "string" || !message.content.trim() || message.content.length > 5000) || input.messages.at(-1).role !== "user") throw new HttpError(400, "Ask a question up to 5,000 characters.");
     if (!env.MONGODB_URI) throw new HttpError(503, "The cloud shelf is not configured yet.");
-    if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) throw new HttpError(503, "AI chat is not configured yet. You can keep reading.");
+    if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY && !mistralEnabled(env) && !cloudflareEnabled(env)) throw new HttpError(503, "AI chat is not configured yet. You can keep reading.");
     const identity = request.headers.get("x-vercel-forwarded-for") || request.headers.get("cf-connecting-ip") || "private-library", now = Date.now();
     for (const [key, value] of calls) if (value.reset < now) calls.delete(key);
     const quota = calls.get(identity) || { count: 0, reset: now + 60000 };
@@ -38,22 +40,22 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       const google = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY });
       const response = await (dependencies.generateText || generateText)({
         model: google(model), maxOutputTokens: 1800, maxRetries: 0, temperature: .2,
-        abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(env.OPENROUTER_API_KEY ? 16000 : env.GROQ_API_KEY ? 28000 : 45000)]),
+        abortSignal: AbortSignal.any([providerSignal, AbortSignal.timeout(cloudflareEnabled(env) ? 10000 : mistralEnabled(env) ? 12000 : env.OPENROUTER_API_KEY ? 16000 : env.GROQ_API_KEY ? 28000 : 45000)]),
         instructions: instructions(context), messages: messages(context, input.messages),
       });
       if (!response.text?.trim()) throw new AiProviderError(502);
       answer = response.text.trim();
     } catch (error) {
-      if ((!env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) || request.signal.aborted) throw error;
+      if ((!env.GROQ_API_KEY && !env.OPENROUTER_API_KEY && !mistralEnabled(env) && !cloudflareEnabled(env)) || providerSignal.aborted) throw error;
       context = buildBookContext(pages, question, 10000);
       // Bound recent history as well as book text for the backup's token budget.
       const history = input.messages.slice(-4).map((message, index, recent) => ({ ...message, content: message.content.slice(0, index === recent.length - 1 ? 2000 : 700) }));
       const options = { messages: [{ role: "system", content: instructions(context) }, ...messages(context, history)], maxTokens: 1800 };
       let failure = error;
-      for (const backup of [{ key: env.GROQ_API_KEY, provider: "Groq", call: dependencies.requestGroq || requestGroq, timeout: env.OPENROUTER_API_KEY ? 8000 : 18000 }, { key: env.OPENROUTER_API_KEY, provider: "OpenRouter", call: dependencies.requestOpenRouter || requestOpenRouter, timeout: 30000 }]) {
-        if (!backup.key || request.signal.aborted) continue;
+      for (const backup of backupProviders(env, { chat: true, overrides: dependencies })) {
+        if (!backup.enabled || providerSignal.aborted) continue;
         try {
-          const text = await backup.call(request, env, { ...options, timeout: backup.timeout });
+          const text = await backup.call(providerRequest, env, { ...options, timeout: backup.timeout });
           if (!text?.trim()) throw new AiProviderError(502);
           answer = text.trim(); provider = backup.provider; break;
         } catch (error) { failure = error; }

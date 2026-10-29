@@ -59,5 +59,5 @@ export async function lookupGemini(value: string, signal: AbortSignal, purpose: 
   if (!response.ok) throw new OnlineDictionaryError(typeof result.error === "string" ? result.error : "The AI assistant couldn’t look up this word. Please try again later.");
   if (result.found === false) return null;
   if (result.word !== word || typeof result.definition !== "string" || !result.definition.trim() || typeof result.romanUrdu !== "string") throw new OnlineDictionaryError("The AI assistant returned an incomplete explanation. You can add your own meaning.");
-  return { word, definition: result.definition.slice(0, 2000), romanUrdu: result.romanUrdu.slice(0, 1000), source: result.source === "OpenRouter AI" ? "OpenRouter AI" : result.source === "Groq AI" ? "Groq AI" : "Gemini AI" };
+  return { word, definition: result.definition.slice(0, 2000), romanUrdu: result.romanUrdu.slice(0, 1000), source: result.source === "Cloudflare AI" ? "Cloudflare AI" : result.source === "Mistral AI" ? "Mistral AI" : result.source === "OpenRouter AI" ? "OpenRouter AI" : result.source === "Groq AI" ? "Groq AI" : "Gemini AI" };
 }

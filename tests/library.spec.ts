@@ -58,11 +58,11 @@ test("English Gemini explanations work on known words, cache results, and handle
   const calls: unknown[] = [];
   await page.route("**/api/meaning", route => {
     const input = route.request().postDataJSON(); calls.push(input);
-    return input.word === "acknowledged" ? route.fulfill({ status: 429, json: { error: "Gemini’s usage limit has been reached. Try later." } }) : route.fulfill({ json: { found: true, word: input.word, definition: "It means owning something. Example: The book is in her possession.", romanUrdu: "Kisi cheez ka maalik hona ya us ka aap ke paas hona.", source: "OpenRouter AI" } });
+    return input.word === "acknowledged" ? route.fulfill({ status: 429, json: { error: "Gemini’s usage limit has been reached. Try later." } }) : route.fulfill({ json: { found: true, word: input.word, definition: "It means owning something. Example: The book is in her possession.", romanUrdu: "Kisi cheez ka maalik hona ya us ka aap ke paas hona.", source: "Cloudflare AI" } });
   });
   await page.goto("/"); await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true", { timeout: 90000 }); await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   let popup = await tapWord(page, "possession"); await expect(popup).toContainText("WordNet"); expect(calls).toHaveLength(0);
-  await popup.getByRole("button", { name: "Ask AI", exact: true }).click(); await expect(popup).toContainText("Example: The book is in her possession."); await expect(popup).toContainText("SIMPLE ENGLISH · OPENROUTER");
+  await popup.getByRole("button", { name: "Ask AI", exact: true }).click(); await expect(popup).toContainText("Example: The book is in her possession."); await expect(popup).toContainText("SIMPLE ENGLISH · CLOUDFLARE");
   expect(calls).toEqual([{ word: "possession", purpose: "simple" }]); await page.screenshot({ path: "artifacts/gemini-word-help.png" }); await page.keyboard.press("Escape");
   popup = await tapWord(page, "acknowledged"); await popup.getByRole("button", { name: "Ask AI", exact: true }).click(); await expect(popup).toContainText("usage limit"); await expect(popup.getByRole("button", { name: "Ask AI", exact: true })).toBeEnabled(); await page.keyboard.press("Escape");
   await context.setOffline(true); await page.reload(); popup = await tapWord(page, "possession");

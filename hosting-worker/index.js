@@ -7,6 +7,71 @@ export class AiProviderError extends Error {
   constructor(status = 502) { super("AI service unavailable"); this.status = status; }
 }
 
+export const mistralEnabled = env => env.MISTRAL_ENABLED === "true" && !!env.MISTRAL_API_KEY;
+export const cloudflareEnabled = env => env.CLOUDFLARE_ENABLED === "true" && !!env.CLOUDFLARE_API_TOKEN && /^[a-f0-9]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID || "");
+
+// One ordered registry keeps every AI feature on the same fallback sequence.
+// Timeouts leave room for later providers within Vercel's request deadline.
+export function backupProviders(env, { chat = false, overrides = {} } = {}) {
+  const cf = cloudflareEnabled(env), mistral = mistralEnabled(env);
+  const times = chat ? {
+    Groq: cf ? 5000 : env.OPENROUTER_API_KEY ? 8000 : 18000,
+    OpenRouter: cf ? 16000 : mistral ? 22000 : 30000,
+    Mistral: cf ? 10000 : 12000, Cloudflare: 12000,
+  } : {
+    Groq: cf ? 5000 : mistral ? 7000 : env.OPENROUTER_API_KEY ? 9000 : 12000,
+    OpenRouter: cf ? 16000 : mistral ? 22000 : 30000,
+    Mistral: cf ? 10000 : 15000, Cloudflare: 16000,
+  };
+  return [
+    { enabled: !!env.GROQ_API_KEY, provider: "Groq", call: overrides.requestGroq || requestGroq, timeout: times.Groq },
+    { enabled: !!env.OPENROUTER_API_KEY, provider: "OpenRouter", call: overrides.requestOpenRouter || requestOpenRouter, timeout: times.OpenRouter },
+    { enabled: mistral, provider: "Mistral", call: overrides.requestMistral || requestMistral, timeout: times.Mistral },
+    { enabled: cf, provider: "Cloudflare", call: overrides.requestCloudflare || requestCloudflare, timeout: times.Cloudflare },
+  ];
+}
+
+export async function requestCloudflare(request, env, { messages, schema, maxTokens = 1400, timeout = 16000 }, fetcher = fetch) {
+  if (!cloudflareEnabled(env)) throw new AiProviderError(503);
+  const model = env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.1-8b-instruct";
+  if (!["@cf/meta/llama-3.1-8b-instruct", "@cf/meta/llama-3.2-3b-instruct", "@cf/meta/llama-3.2-1b-instruct"].includes(model)) throw new AiProviderError(503);
+  try {
+    request.signal.throwIfAborted();
+    const response = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` },
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]),
+      body: JSON.stringify({ messages, temperature: .1, max_tokens: maxTokens, ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}) }),
+    });
+    if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+    const data = await response.json();
+    if (!data.success) throw new AiProviderError(502);
+    const value = data.result?.response, text = typeof value === "string" ? value : value && typeof value === "object" ? JSON.stringify(value) : "";
+    if (!text.trim()) throw new AiProviderError(502);
+    return text.trim();
+  } catch (error) { if (error instanceof AiProviderError) throw error; throw new AiProviderError(504); }
+}
+
+export async function requestMistral(request, env, { messages, schema, maxTokens = 1800, timeout = 15000 }, fetcher = fetch) {
+  // Explicit opt-in requires the owner to confirm the account's Free mode.
+  if (!mistralEnabled(env)) throw new AiProviderError(503);
+  const model = env.MISTRAL_MODEL || "mistral-small-latest";
+  if (!/^mistral-small-(?:latest|[0-9.]{1,12})$/.test(model)) throw new AiProviderError(503);
+  try {
+    request.signal.throwIfAborted();
+    const response = await fetcher("https://api.mistral.ai/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.MISTRAL_API_KEY}` },
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]),
+      body: JSON.stringify({ model, messages, temperature: .1, max_tokens: maxTokens,
+        ...(schema ? { response_format: { type: "json_schema", json_schema: { name: "reading_explanation", strict: true, schema } } } : {}),
+      }),
+    });
+    if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+    const data = await response.json(), choice = data.choices?.[0], text = choice?.message?.content;
+    if (choice?.finish_reason === "length" || typeof text !== "string" || !text.trim()) throw new AiProviderError(502);
+    return text.trim();
+  } catch (error) { if (error instanceof AiProviderError) throw error; throw new AiProviderError(504); }
+}
+
 // Shared by the native book-chat function and the portable word/context Worker.
 // Only the final answer is returned; provider errors and reasoning stay private.
 export async function requestGroq(request, env, { messages, schema, maxTokens = 1800, timeout = 12000 }, fetcher = fetch) {
@@ -59,7 +124,7 @@ async function structuredExplanation(request, env, payload, timeout, validate) {
       if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new AiProviderError(503);
       const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(env.GROQ_API_KEY || env.OPENROUTER_API_KEY ? Math.min(timeout, 7000) : timeout)]), body: JSON.stringify(payload),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(cloudflareEnabled(env) ? 5000 : env.GROQ_API_KEY || env.OPENROUTER_API_KEY ? Math.min(timeout, 7000) : timeout)]), body: JSON.stringify(payload),
       });
       if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
       const data = await response.json(), parts = data.candidates?.[0]?.content?.parts;
@@ -74,8 +139,8 @@ async function structuredExplanation(request, env, payload, timeout, validate) {
       ...payload.contents.map(item => ({ role: item.role === "model" ? "assistant" : "user", content: item.parts.map(part => part.text).join("\n") }))],
     schema: payload.generationConfig.responseJsonSchema,
   };
-  for (const backup of [{ key: env.GROQ_API_KEY, provider: "Groq", call: requestGroq, timeout: env.OPENROUTER_API_KEY ? 9000 : 12000 }, { key: env.OPENROUTER_API_KEY, provider: "OpenRouter", call: requestOpenRouter, timeout: 30000 }]) {
-    if (!backup.key || request.signal.aborted) continue;
+  for (const backup of backupProviders(env)) {
+    if (!backup.enabled || request.signal.aborted) continue;
     try {
       const raw = await backup.call(request, env, { ...options, timeout: backup.timeout });
       let value; try { value = JSON.parse(raw); } catch { throw new AiProviderError(502); }
@@ -97,7 +162,7 @@ export async function defineWord(request, env) {
   const word = typeof input?.word === "string" ? input.word.trim().toLowerCase() : "";
   if (!/^[a-z][a-z' -]{0,79}$/.test(word)) return json({ error: "Please look up an English word, up to 80 characters." }, 400);
   if (input.purpose !== undefined && input.purpose !== "simple") return json({ error: "Please choose a supported word lookup." }, 400);
-  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) return json({ error: "AI explanations aren’t configured on this server yet. The offline and free dictionaries still work." }, 503);
+  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY && !mistralEnabled(env) && !cloudflareEnabled(env)) return json({ error: "AI explanations aren’t configured on this server yet. The offline and free dictionaries still work." }, 503);
   // Best-effort per-isolate protection, in addition to provider quotas and the
   // private Site boundary. This is intentionally not a distributed quota.
   const now = Date.now(), user = request.headers.get("oai-authenticated-user-id") || request.headers.get("cf-connecting-ip") || "private-service";
@@ -139,7 +204,7 @@ export async function explainContext(request, env) {
   if (!text || text.length > 4000) return json({ error: "Choose a passage between 1 and 4,000 characters." }, text.length > 4000 ? 413 : 400);
   if (!["sentence", "paragraph", "selection"].includes(input.type) || input.language !== "en+ur-Latn") return json({ error: "Choose a supported explanation and language." }, 400);
   if (word.length > 80 || (word && !/^[\p{L}\p{M}'’‘\-‐‑]+$/u.test(word)) || (input.type === "sentence" && !word) || (word && !text.toLowerCase().includes(word.toLowerCase()))) return json({ error: "The selected word must belong to this excerpt." }, 400);
-  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) return json({ error: "Contextual explanations aren’t configured on this server yet. Ordinary dictionary lookup still works." }, 503);
+  if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY && !mistralEnabled(env) && !cloudflareEnabled(env)) return json({ error: "Contextual explanations aren’t configured on this server yet. Ordinary dictionary lookup still works." }, 503);
   const now = Date.now(), user = "context:" + (request.headers.get("oai-authenticated-user-id") || request.headers.get("cf-connecting-ip") || request.headers.get("x-vercel-forwarded-for") || "shared-reader");
   for (const [key, value] of recent) if (value.reset <= now) recent.delete(key);
   const bucket = recent.get(user) ?? { count: 0, reset: now + 60000 };

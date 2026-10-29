@@ -93,13 +93,13 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
           {meaning.matchedWord && <span className="word-form">From “{meaning.matchedWord}” · suggested base form</span>}
           {meaning.definition ? <><p className={`definition-copy ${expanded || meaning.definition.length <= 260 ? "" : "definition-preview"}`}>{meaning.definition}</p>{meaning.definition.length > 260 && <button className="text-button definition-expand" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? "Show less" : "Read full definition"}</button>}</> : onlineLoading ? <div className="lookup-loading" role="status"><LoaderCircle className="spin" size={16} />{onlineStage}</div> : <p className="missing-definition">Meaning not available offline{dictionary.state !== "ready" && ". Your dictionary download isn’t complete yet"}.</p>}
 
-          {["Gemini AI", "Groq AI", "OpenRouter AI"].includes(meaning.source) && <p className="ai-help-status">AI explanation · check it against your story.</p>}
+          {["Gemini AI", "Groq AI", "OpenRouter AI", "Mistral AI", "Cloudflare AI"].includes(meaning.source) && <p className="ai-help-status">AI explanation · check it against your story.</p>}
         </section>
         {!meaning.definition && <div className="missing-meaning-actions"><button className="button primary" disabled={onlineLoading || !online || !preferences.onlineLookup} onClick={() => setRetry(n => n + 1)}><Search size={15} />{onlineLoading ? "Searching…" : "Search online"}</button><p>{!online ? "Connect to search online." : !preferences.onlineLookup ? "Enable online dictionary lookup in Settings." : "Check the free dictionary first. Your page stays open."}</p></div>}
         {onlineError && !meaning.definition && <p className="online-lookup-error" role="status">{onlineError}</p>}
         <WordAiHelp word={anchor.word} />
         <details className="sentence-details"><summary>Meaning in This Sentence</summary><ContextualMeaning context={anchor.context} word={anchor.word} /></details>
-        <div className="meaning-footer"><span>{["Free Dictionary API", "Gemini AI", "Groq AI", "OpenRouter AI"].includes(meaning.source) ? "Saved for offline" : "On your device"}</span></div>
+        <div className="meaning-footer"><span>{["Free Dictionary API", "Gemini AI", "Groq AI", "OpenRouter AI", "Mistral AI", "Cloudflare AI"].includes(meaning.source) ? "Saved for offline" : "On your device"}</span></div>
         {meaning.attribution?.length ? <div className="definition-attribution">{meaning.attribution.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">{link.name}</a>)}</div> : null}
       </>}
     </div>

@@ -1,6 +1,6 @@
 export type ExplanationType = "sentence" | "paragraph" | "selection";
 export interface ReadingContext { sentence: string; paragraph: string; partial: boolean; atPageStart?: boolean; atPageEnd?: boolean }
-export interface ContextExplanation { simpleEnglish: string; romanUrdu: string; wordMeaning: string; provider?: "Gemini" | "Groq" | "OpenRouter" }
+export interface ContextExplanation { simpleEnglish: string; romanUrdu: string; wordMeaning: string; provider?: "Gemini" | "Groq" | "OpenRouter" | "Mistral" | "Cloudflare" }
 export const CONTEXT_LIMIT = 4000;
 export const cleanExcerpt = (text: string) => text.replace(/\u00ad/g, "").replace(/\s+/g, " ").trim();
 

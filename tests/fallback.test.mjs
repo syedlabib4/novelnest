@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defineWord, explainContext, requestGroq, requestOpenRouter } from "../hosting-worker/index.js";
+import { defineWord, explainContext, requestGroq, requestOpenRouter, requestMistral, requestCloudflare } from "../hosting-worker/index.js";
 import { handleChat } from "../server/chat.mjs";
 
 const env = { GEMINI_API_KEY: "gemini-private-fixture", GROQ_API_KEY: "groq-private-fixture", MONGODB_URI: "mongo-private-fixture" };
 const word = { found: true, definition: "Land beside a river.", romanUrdu: "Darya ka kinara." };
 const excerpt = { found: true, simpleEnglish: "The river's edge was wet.", romanUrdu: "Darya ka kinara geela tha.", wordMeaning: "Bank means land beside a river." };
-const request = (route, body, signal) => new Request(`https://reader.test/api/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+let fixtureRequest = 0;
+const request = (route, body, signal) => new Request(`https://reader.test/api/${route}`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": `fallback-fixture-${++fixtureRequest}` }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
 const google = value => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }] });
 const groq = value => Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] });
 
@@ -145,4 +146,42 @@ test("book chat reaches OpenRouter only after Gemini and Groq fail; exhaustion r
   assert.equal(response.status, 200); assert.equal((await response.json()).provider, "OpenRouter"); assert.deepEqual(order, ["Gemini", "Groq", "OpenRouter"]);
   const failed = await handleChat(request("chat", body), thirdEnv, { ...dependencies, requestOpenRouter: async () => { throw { status: 429, message: Object.values(thirdEnv).join(" ") }; } });
   assert.equal(failed.status, 429); const text = await failed.text(); assert.match(text, /busy/); assert.doesNotMatch(text, /rate limit|private-fixture/);
+});
+
+test("Mistral and Cloudflare require opt-in and cover structured actions after earlier providers fail", async () => {
+  const original = globalThis.fetch;
+  const extended = { ...env, OPENROUTER_API_KEY: "third-fixture", MISTRAL_API_KEY: "fourth-fixture", MISTRAL_ENABLED: "true", CLOUDFLARE_ACCOUNT_ID: "0".repeat(32), CLOUDFLARE_API_TOKEN: "fifth-fixture", CLOUDFLARE_ENABLED: "true" };
+  try {
+    let calls = 0;
+    await assert.rejects(requestMistral(request("chat", {}), { ...extended, MISTRAL_ENABLED: "false" }, { messages: [] }, async () => { calls++; }));
+    await assert.rejects(requestCloudflare(request("chat", {}), { ...extended, CLOUDFLARE_ENABLED: "false" }, { messages: [] }, async () => { calls++; }));
+    await assert.rejects(requestCloudflare(request("chat", {}), { ...extended, CLOUDFLARE_MODEL: "@cf/zai-org/glm-5.3" }, { messages: [] }, async () => { calls++; }));
+    assert.equal(calls, 0);
+    for (const provider of ["Mistral", "Cloudflare"]) {
+      globalThis.fetch = async (url, options) => {
+        const wanted = provider === "Mistral" ? "api.mistral.ai" : "api.cloudflare.com";
+        if (!String(url).includes(wanted)) return new Response("Quota", { status: 429 });
+        const body = JSON.parse(options.body), value = JSON.parse(body.messages[1].content).type ? excerpt : word;
+        if (provider === "Mistral") { assert.equal(body.model, "mistral-small-latest"); return groq(value); }
+        assert.ok(body.response_format.json_schema.properties.found);
+        assert.ok(!JSON.stringify(body).includes(extended.CLOUDFLARE_API_TOKEN));
+        return Response.json({ success: true, result: { response: value } });
+      };
+      const meaning = await defineWord(request("meaning", { word: "bank" }), extended);
+      assert.equal(meaning.status, 200); assert.equal((await meaning.json()).source, provider + " AI");
+      const sentence = await explainContext(request("context", { text: "The bank was muddy.", type: "sentence", word: "bank", language: "en+ur-Latn" }), extended);
+      assert.equal(sentence.status, 200); assert.equal((await sentence.json()).provider, provider);
+    }
+  } finally { globalThis.fetch = original; }
+});
+
+test("book chat reaches the fifth provider in order and preserves evidence and cancellation", async () => {
+  const all = { ...env, OPENROUTER_API_KEY: "third-fixture", MISTRAL_API_KEY: "fourth-fixture", MISTRAL_ENABLED: "true", CLOUDFLARE_ACCOUNT_ID: "0".repeat(32), CLOUDFLARE_API_TOKEN: "fifth-fixture", CLOUDFLARE_ENABLED: "true" }, order = [];
+  const db = { collection: name => name === "book_slots" ? { findOne: async () => ({ bookId: "story", title: "Anna", pageCount: 1 }) } : { find: () => ({ sort: () => ({ toArray: async () => [{ number: 1, paragraphs: ["Anna meets a gardener."] }] }) }) } };
+  const fail = name => async () => { order.push(name); throw { status: 429 }; };
+  const response = await handleChat(request("chat", { bookId: "story", throughPage: 1, messages: [{ role: "user", content: "Who does Anna meet?" }] }), all, {
+    database: async () => db, generateText: fail("Gemini"), requestGroq: fail("Groq"), requestOpenRouter: fail("OpenRouter"), requestMistral: fail("Mistral"),
+    requestCloudflare: async (request, _, options) => { order.push("Cloudflare"); assert.equal(request.signal.aborted, false); assert.match(options.messages[1].content, /Anna meets a gardener/); return "Anna meets a gardener. [p. 1]"; },
+  });
+  assert.equal(response.status, 200); assert.equal((await response.json()).provider, "Cloudflare"); assert.deepEqual(order, ["Gemini", "Groq", "OpenRouter", "Mistral", "Cloudflare"]);
 });

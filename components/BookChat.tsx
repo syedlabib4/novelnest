@@ -53,7 +53,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
       if (!response.ok || typeof data?.answer !== "string") throw new Error(data?.error || "The book companion could not answer. Please retry.");
       if (controller.signal.aborted) return;
       save([...next, { role: "assistant", content: data.answer }]);
-      setCoverage(`${["Groq", "OpenRouter"].includes(data.provider) ? data.provider + " · " : ""}${data.coverage === "selected passages" ? "Selected passages" : "Book text"} · ${data.readablePages}/${data.totalPages} pages with readable text`);
+      setCoverage(`${["Groq", "OpenRouter", "Mistral", "Cloudflare"].includes(data.provider) ? data.provider + " · " : ""}${data.coverage === "selected passages" ? "Selected passages" : "Book text"} · ${data.readablePages}/${data.totalPages} pages with readable text`);
     } catch (e) {
       if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : "Chat is unavailable right now."); setMessages(messages); setInput(text); }
     } finally { if (request.current === controller) { setBusy(false); setStatus(""); } }
@@ -74,7 +74,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
       <div className="book-chat-bottom">
         {!available && <p className="small muted">{!online ? "You’re offline. Saved chat is still here; connect to ask a new question." : "Enable online lookup and AI assistance in Reading settings to chat."}</p>}
         <form className="book-chat-form" onSubmit={event => { event.preventDefault(); void ask(); }}><textarea ref={inputRef} aria-label="Ask about this book" placeholder="Ask anything about this book…" value={input} maxLength={2000} rows={2} disabled={busy || !ready} onChange={e => setInput(e.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} />{busy ? <button type="button" aria-label="Stop book answer" onClick={() => { request.current?.abort(); setBusy(false); setStatus(""); setMessages(messages.slice(0, -1)); }}><Square size={16} /></button> : <button type="submit" aria-label="Send book question" disabled={!available || !input.trim() || !ready}><ArrowUp size={19} /></button>}</form>
-        <div className="book-chat-footnote"><span>{coverage || "Uses this book’s text · Gemini / Groq / OpenRouter · AI can make mistakes"}</span><button aria-label="Clear book conversation" disabled={busy || !messages.length} title="Clear conversation" onClick={() => { save([]); setError(""); setCoverage(""); }}><Trash2 size={14} /></button></div>
+        <div className="book-chat-footnote"><span>{coverage || "Uses this book’s text · AI can make mistakes"}</span><button aria-label="Clear book conversation" disabled={busy || !messages.length} title="Clear conversation" onClick={() => { save([]); setError(""); setCoverage(""); }}><Trash2 size={14} /></button></div>
       </div>
     </aside>}
   </>;

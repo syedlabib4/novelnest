@@ -45,7 +45,7 @@ export function ExplanationPanel({ text, type, word = "", autoExplain = false }:
     {tooLong ? <p className="ai-help-status">This excerpt is longer than 4,000 characters. Select just two or three lines to explain.</p> : !excerpt ? <p className="ai-help-status">No readable text is available. Try recognizing this page’s text first.</p> : <>
       {!result && <button className="ai-help-button context-ask" disabled={busy || !checked || !available || limited} onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />}{busy ? "Explaining…" : type === "sentence" ? "Explain this sentence" : type === "paragraph" ? "Explain this paragraph" : "Summarize selection"}</button>}
       {busy && <p className="ai-help-status" role="status">Finding a little clarity… <button className="text-button" onClick={() => { request.current?.abort(); setBusy(false); }}>Cancel</button></p>}
-      {!result && !busy && <p className="ai-help-status">{!online ? "You’re offline. Previously saved explanations are available; connect for a new one." : !available ? "Enable online lookup and AI assistance in Settings for new explanations." : "Only this excerpt is sent to Gemini, Groq, or OpenRouter when you ask."}</p>}
+      {!result && !busy && <p className="ai-help-status">{!online ? "You’re offline. Previously saved explanations are available; connect for a new one." : !available ? "Enable online lookup and AI assistance in Settings for new explanations." : "Only this excerpt is sent to the configured AI services when you ask."}</p>}
     </>}
     {error && <p className="online-lookup-error" role="status">{error}</p>}
     {result && <div className="context-result" aria-live="polite">

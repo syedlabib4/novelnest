@@ -15,7 +15,7 @@ export function WordAiHelp({ word }: { word: string }) {
   const key = "ai-help:" + normalizeWord(word);
   useEffect(() => {
     let active = true;
-    void get<Meaning>("state", key).then(value => { if (active && value && ["Gemini AI", "Groq AI", "OpenRouter AI"].includes(value.source) && value.word === normalizeWord(word)) setCached(value); }).catch(() => {});
+    void get<Meaning>("state", key).then(value => { if (active && value && ["Gemini AI", "Groq AI", "OpenRouter AI", "Mistral AI", "Cloudflare AI"].includes(value.source) && value.word === normalizeWord(word)) setCached(value); }).catch(() => {});
     return () => { active = false; controller.current?.abort(); };
   }, [key, word]);
   useEffect(() => { const area = resultArea.current, scroll = area?.closest<HTMLElement>(".word-popup-body"); if (visible && area && scroll) scroll.scrollTop += area.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12; }, [visible]);

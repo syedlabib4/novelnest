@@ -15,12 +15,13 @@ import { SelectionActions } from "./SelectionActions";
 import { beginWordLookup } from "@/lib/reader-interaction";
 import { useReadingClock } from "./useReadingClock";
 import { ReadingAtmosphere } from "./ReadingAtmosphere";
+import type { PassageSelection } from "@/lib/reader-selection";
 
 export function Reader() {
   const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
   useReadingClock(Boolean(loaded && novel));
   const [anchor, setAnchor] = useState<WordAnchor | null>(null), [navigation, setNavigation] = useState(false), [jump, setJump] = useState("1"), [search, setSearch] = useState("");
-  const [selectedPassage, setSelectedPassage] = useState<string | null>(null);
+  const [selectedPassage, setSelectedPassage] = useState<PassageSelection | null>(null);
   const vertical = useRef<VerticalBookHandle>(null), token = useRef(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastPosition = useRef<{ id: string; number: number; offset: number } | null>(null);
@@ -104,7 +105,7 @@ export function Reader() {
     <BookChat key={novel.id} novel={novel} onPage={go} />
     <SelectionActions onSelect={closeDefinition} onExplain={text => { closeDefinition(); setSelectedPassage(text); }} />
     {anchor && <WordDefinitionPopup key={anchor.token} anchor={anchor} onClose={closeDefinition} />}
-    {selectedPassage && <PassageExplanation text={selectedPassage} onClose={() => setSelectedPassage(null)} />}
+    {selectedPassage && <PassageExplanation selection={selectedPassage} onClose={() => setSelectedPassage(null)} />}
     {navigation && <Dialog title="Find your place" onClose={() => setNavigation(false)}><form onSubmit={e => { e.preventDefault(); const number = Number(jump); if (Number.isInteger(number)) go(number); }}><label className="field-label" htmlFor="page-jump">Go to page <span>1–{novel.pageCount}</span></label><div className="jump-row"><input id="page-jump" type="number" min="1" max={novel.pageCount} step="1" value={jump} onChange={e => setJump(e.target.value)} required /><button className="button primary" type="submit">Go<ArrowRight size={17} /></button></div></form>{novel.outline.length > 0 && <div className="contents"><h3>Table of contents</h3><input aria-label="Search chapters" placeholder="Find a chapter…" value={search} onChange={e => setSearch(e.target.value)} /><div className="contents-list">{novel.outline.filter(item => item.title.toLowerCase().includes(search.toLowerCase())).map((item, index) => <button key={index} onClick={() => go(item.page)}><span>{item.title}</span><small>{item.page}</small></button>)}</div></div>}</Dialog>}
   </div>;
 }

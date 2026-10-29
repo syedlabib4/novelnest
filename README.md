@@ -42,6 +42,8 @@ The original PDF layout, images and fonts are preserved. Desktop pages keep the 
 
 Tap a native PDF word for its offline meaning, or hold to select/copy text and request an explanation. Scans offer optional on-device English OCR; first use needs the recognition assets to download. OCR word positions and text are cached locally. Recognized text on cloud books is sent to the cloud text store when connected so chat can use it. A question also retries synchronization of recognized text on the current page.
 
+Mouse and trackpad selection use native browser dragging without a timed word hold interrupting the range. Touch holds retain draggable selection handles. The selection toolbar appears after a desktop drag ends. Selected paragraphs offer Summarize paragraph or Summarize paragraphs, with readable sections for the plain-English summary, connected key ideas and difficult wording. Paragraph boundaries are preserved, only the selected excerpt is sent, and saved concept summaries are available offline.
+
 ## Book chat
 
 A small top-right chat button opens an overlay sidebar. Type questions or use prompts for a summary, key characters/people, themes, arguments or difficult passages. Follow-up questions include recent conversation history. Answers are grounded in the selected book's readable text and request PDF page citations; clicking a citation scrolls to that page. Replies render safe Markdown headings, bold text, lists, quotes and code, with compact clickable page citations including ranges. New replies open at their beginning; saved replies get the same formatting offline.

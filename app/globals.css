@@ -523,6 +523,15 @@ body:has(.reader-layout.page-transitions) { transition:background-color 260ms ea
 .context-result .roman-definition { border:1px solid var(--border); padding:14px 15px; background:var(--accent-soft); }
 .context-word-sense { background:var(--surface-soft); }
 .passage-explanation-intro { color:var(--muted); font-size:12px; margin:0 0 15px; }
+.passage-explanation .passage-explanation-intro { font-size:14px; line-height:1.7; }
+.passage-source { padding:12px 0; margin-bottom:16px; border-block:1px solid var(--border); }
+.passage-source>summary { cursor:pointer; color:var(--muted); font-size:12px; }
+.passage-explanation .meaning-card { background:transparent; border:0; padding:0; }
+.passage-explanation .definition-label { display:block; margin-bottom:16px; }
+.passage-explanation .chat-answer { font:15px/1.85 Arial,Helvetica,sans-serif; color:var(--text); }
+.passage-explanation .chat-answer p { font:inherit; white-space:normal; margin-bottom:16px; }
+.passage-explanation .chat-answer :is(h1,h2,h3,h4) { margin-top:24px; margin-bottom:10px; }
+.passage-explanation .chat-answer>:first-child { margin-top:0; }
 .reading-content { user-select:text; -webkit-user-select:text; -webkit-touch-callout:default; cursor:text; touch-action:auto; }
 .reading-content.highlighting { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:pointer; }
 .pdf-page-stage { border:0; outline:1px solid #d9d7d0; box-shadow:0 3px 16px #17211d0a; border-radius:3px; }

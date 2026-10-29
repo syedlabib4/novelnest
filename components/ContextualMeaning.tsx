@@ -1,17 +1,20 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Sparkles } from "lucide-react";
-import { CONTEXT_LIMIT, cleanExcerpt, contextCacheKey, isContextExplanation, type ContextExplanation, type ExplanationType, type ReadingContext } from "@/lib/context";
+import { CONTEXT_LIMIT, cleanExcerpt, cleanPassage, contextCacheKey, isContextExplanation, type ContextExplanation, type ExplanationType, type ReadingContext } from "@/lib/context";
+import dynamic from "next/dynamic";
 import { get, put } from "@/lib/storage";
 import { useApp } from "./AppProvider";
 
-export function ExplanationPanel({ text, type, word = "", autoExplain = false }: { text: string; type: ExplanationType; word?: string; autoExplain?: boolean }) {
+const FormattedExplanation = dynamic(() => import("./ChatAnswer").then(module => module.ChatAnswer), { loading: () => <p>Formatting explanation…</p> });
+
+export function ExplanationPanel({ text, type, word = "", autoExplain = false, concepts = type !== "sentence" }: { text: string; type: ExplanationType; word?: string; autoExplain?: boolean; concepts?: boolean }) {
   const { online, preferences } = useApp();
   const [result, setResult] = useState<ContextExplanation | null>(null), [checked, setChecked] = useState(false);
   const [savedOffline, setSavedOffline] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState(""), [limited, setLimited] = useState(false);
   const request = useRef<AbortController | null>(null), cooldown = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const excerpt = cleanExcerpt(text), tooLong = excerpt.length > CONTEXT_LIMIT;
+  const excerpt = type === "sentence" ? cleanExcerpt(text) : cleanPassage(text), tooLong = excerpt.length > CONTEXT_LIMIT;
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -50,7 +53,7 @@ export function ExplanationPanel({ text, type, word = "", autoExplain = false }:
     {error && <p className="online-lookup-error" role="status">{error}</p>}
     {result && <div className="context-result" aria-live="polite">
       {type === "sentence" && <div className="context-word-sense"><span className="definition-label">“{word}” HERE</span><p>{result.wordMeaning}</p></div>}
-      <div className="meaning-card explanation-english"><span className="definition-label">SIMPLE ENGLISH</span><p>{result.simpleEnglish}</p></div>
+      <div className="meaning-card explanation-english"><span className="definition-label">{concepts ? "SUMMARY & KEY IDEAS" : "SIMPLE ENGLISH"}</span>{concepts ? <FormattedExplanation text={result.simpleEnglish} /> : <p>{result.simpleEnglish}</p>}</div>
       <p className="ai-help-status">{result.provider || "AI"} · {savedOffline ? "saved on this device for offline reading" : "AI explanation"}. AI can make mistakes.</p>
     </div>}
     {notice && <p className="ai-help-status" role="status">{notice}</p>}

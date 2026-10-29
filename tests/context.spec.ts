@@ -88,12 +88,12 @@ test("two selected lines have an explicit summary action and survive offline reo
       const range = document.createRange(); range.setStart(start, 0); range.setEnd(end, end.textContent!.length);
       const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     });
-    await page.getByRole("toolbar", { name: "Selected text actions" }).getByRole("button", { name: "Explain this sentence", exact: true }).click();
-    return page.getByRole("dialog", { name: "Explain this sentence", exact: true });
+    await page.getByRole("toolbar", { name: "Selected text actions" }).getByRole("button", { name: "Summarize paragraph", exact: true }).click();
+    return page.getByRole("dialog", { name: "Paragraph summary", exact: true });
   };
   let dialog = await select();
   await expect(dialog).toContainText("A doctor rests by a slow river.");
-  expect(calls).toEqual([{ text: "Dr. Reed rested on the bank beside the river. The water moved slowly.", type: "selection", word: "", language: "en+ur-Latn" }]);
+  expect(calls).toEqual([{ text: "Dr. Reed rested on the bank beside the river. The water moved slowly.", type: "paragraph", word: "", language: "en+ur-Latn" }]);
   await page.keyboard.press("Escape"); await context.setOffline(true); dialog = await select();
   await expect(dialog).toContainText("A doctor rests by a slow river"); expect(calls).toHaveLength(1);
   await dialog.getByRole("button", { name: "Close dialog" }).click(); await expect(dialog).not.toBeVisible();

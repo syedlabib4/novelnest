@@ -1,4 +1,4 @@
-import { cleanExcerpt, contextAt } from "./context";
+import { cleanExcerpt, cleanPassage, contextAt } from "./context";
 import { wordAt } from "./words";
 
 export function caretAt(root: HTMLElement, x: number, y: number) {
@@ -57,6 +57,13 @@ export function extendReadingSelection(root: HTMLElement, fixed: Range, edge: "s
 // PDF spans often omit the spaces between runs. Keep their logical text local
 // so a dragged selection sends actual words rather than concatenated spans.
 export const selectionText = new WeakMap<HTMLElement, string>();
+export interface PassageSelection { text: string; mode: "sentence" | "paragraph" | "paragraphs" }
+export function passageSelection(text: string, paragraphCount = 1): PassageSelection {
+  const words = text.trim().split(/\s+/).length;
+  const sentence = contextAt(text, Math.max(0, text.search(/[\p{L}\p{N}]/u)))?.sentence;
+  const multipleSentences = sentence !== undefined && cleanExcerpt(sentence).length < cleanExcerpt(text).length;
+  return { text, mode: paragraphCount > 1 ? "paragraphs" : multipleSentences || words >= 35 ? "paragraph" : "sentence" };
+}
 export function selectedExcerpt(root: HTMLElement, range: Range) {
   const point = (node: Node, offset: number) => {
     const span = (node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement)?.closest<HTMLElement>("[data-context-start]");
@@ -65,12 +72,14 @@ export function selectedExcerpt(root: HTMLElement, range: Range) {
     return Number(span.dataset.contextStart) + prefix.toString().length;
   };
   const model = selectionText.get(root), start = point(range.startContainer, range.startOffset), end = point(range.endContainer, range.endOffset);
-  const text = cleanExcerpt(model !== undefined && start !== null && end !== null ? model.slice(start, end) : range.toString());
+  const raw = model !== undefined && start !== null && end !== null ? model.slice(start, end) : range.toString();
+  const text = cleanPassage(raw);
+  const paragraphCount = Math.max(1, raw.trim().split(/\n\s*\n/).filter(part => part.trim()).length);
   let sentence: string | undefined;
   if (model !== undefined && start !== null) sentence = contextAt(model, start)?.sentence;
   else {
     const paragraph = range.startContainer.parentElement?.closest("[data-paragraph]");
     if (paragraph) { const prefix = document.createRange(); prefix.setStart(paragraph, 0); prefix.setEnd(range.startContainer, range.startOffset); sentence = contextAt(paragraph.textContent ?? "", prefix.toString().length)?.sentence; }
   }
-  return { text, sentence };
+  return { ...passageSelection(text, paragraphCount), sentence };
 }

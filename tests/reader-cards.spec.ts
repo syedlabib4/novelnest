@@ -101,8 +101,8 @@ test("phone cards show English word help, long answers scroll, selection copies,
   const toolbar = page.getByRole("toolbar", { name: "Selected text actions" }); await expect(toolbar).toBeVisible();
   await toolbar.getByRole("button", { name: "Copy", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("A quiet garden holds a beautiful story. Many flowers");
-  await toolbar.getByRole("button", { name: "Explain this sentence", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Explain this sentence", exact: true });
+  await toolbar.getByRole("button", { name: "Summarize paragraph", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Paragraph summary", exact: true });
   await expect(dialog).toContainText("The garden has a story and flowers."); await expect(dialog).toContainText("garden has a story");
   await page.screenshot({ path: "artifacts/reader-sentence-phone.png" });
   await page.keyboard.press("Escape");

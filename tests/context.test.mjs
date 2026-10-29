@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contextAt, extendPageContext, pdfContextText, contextCacheKey } from "../lib/context.ts";
+import { contextAt, extendPageContext, pdfContextText, contextCacheKey, cleanPassage } from "../lib/context.ts";
 import { explainContext, default as worker } from "../hosting-worker/index.js";
 
 test("sentence extraction preserves titles, quotes, paragraphs and the selected occurrence", () => {
@@ -30,8 +30,29 @@ test("cache keys separate sentence sense, selected words and explanation types",
   assert.ok(!base.includes("muddy"));
 });
 
+test("paragraph concepts preserve boundaries and use a separate cache from flattened excerpts", async () => {
+  assert.equal(cleanPassage("First   idea.\nA wrapped line.\n\nSecond idea."), "First idea. A wrapped line.\n\nSecond idea.");
+  assert.notEqual(await contextCacheKey("First idea.\n\nSecond idea.", "selection"), await contextCacheKey("First idea. Second idea.", "selection"));
+});
+
 const payload = { text: "The bank was muddy.", word: "bank", type: "sentence", language: "en+ur-Latn" };
 const request = (input = payload, headers = {}) => new Request("https://novelnest.test/api/context", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(input) });
+
+test("concept summaries send only the selected paragraphs and request clear teaching sections", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (_, options) => {
+      const body = JSON.parse(options.body), excerpt = JSON.parse(body.contents[0].parts[0].text);
+      assert.equal(excerpt.text, "A first idea.\n\nA related second idea.");
+      assert.match(body.systemInstruction.parts[0].text, /Plain-English summary/);
+      assert.match(body.systemInstruction.parts[0].text, /Difficult parts made clear/);
+      assert.match(body.systemInstruction.parts[0].text, /never invent missing context/);
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: true, simpleEnglish: "### Plain-English summary\n\nTwo ideas connect.", romanUrdu: "Do khayal milte hain.", wordMeaning: "" }) }] } }] });
+    };
+    const response = await explainContext(request({ text: "A first   idea.\n\nA related second idea.", type: "selection", word: "", language: "en+ur-Latn" }), { GEMINI_API_KEY: "test-secret" });
+    assert.equal(response.status, 200);
+  } finally { globalThis.fetch = original; }
+});
 test("context endpoint validates size, origin, type, missing configuration and native entrypoint", async () => {
   assert.equal((await explainContext(request(), {})).status, 503);
   assert.equal((await explainContext(request({ ...payload, text: "x".repeat(4001) }), {})).status, 413);

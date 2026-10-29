@@ -94,6 +94,9 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sha
     beginReadingPress(event.currentTarget);
     const touch = event.pointerType === "touch";
     const point = { x: event.clientX, y: event.clientY, root: event.currentTarget }; press.current = point;
+    // Replacing a live mouse range resets Chrome's drag anchor. Let the browser
+    // own mouse/trackpad selection; custom word holds are for touch handles only.
+    if (!touch) return;
     hold.current = setTimeout(() => {
       if (press.current !== point) return;
       const hit = wordSelectionAt(point.root, point.x, point.y);

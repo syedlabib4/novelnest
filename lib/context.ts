@@ -3,6 +3,7 @@ export interface ReadingContext { sentence: string; paragraph: string; partial: 
 export interface ContextExplanation { simpleEnglish: string; romanUrdu: string; wordMeaning: string; provider?: "Gemini" | "Groq" | "OpenRouter" | "Mistral" | "Cloudflare" }
 export const CONTEXT_LIMIT = 4000;
 export const cleanExcerpt = (text: string) => text.replace(/\u00ad/g, "").replace(/\s+/g, " ").trim();
+export const cleanPassage = (text: string) => text.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map(cleanExcerpt).filter(Boolean).join("\n\n");
 
 // Preserve character positions while preventing common titles/initials from
 // becoming false sentence boundaries. Intl handles quotes and punctuation.
@@ -52,7 +53,7 @@ export function pdfContextText(items: PdfTextRun[]) {
 
 export async function contextCacheKey(text: string, type: ExplanationType, word = "") {
   // Include the selected word: two words in the same sentence need different senses.
-  const input = JSON.stringify(["v1", cleanExcerpt(text), "en+ur-Latn", type, cleanExcerpt(word).toLowerCase()]);
+  const input = JSON.stringify([type === "sentence" ? "v1" : "v2-concepts", type === "sentence" ? cleanExcerpt(text) : cleanPassage(text), "en+ur-Latn", type, cleanExcerpt(word).toLowerCase()]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   return `context:${Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("")}`;
 }

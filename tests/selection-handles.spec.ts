@@ -74,15 +74,15 @@ test("every touch hold exposes independent grips that extend both ends across PD
   await toolbar.getByRole("button", { name: "Copy", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("A quiet garden holds a story. Many flowers grow beside it.");
   await page.screenshot({ path: "artifacts/selection-grips-phone.png" });
-  await toolbar.getByRole("button", { name: "Explain this sentence", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Explain this sentence", exact: true })).toContainText("quiet garden has flowers");
+  await toolbar.getByRole("button", { name: "Summarize paragraph", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Paragraph summary", exact: true })).toContainText("quiet garden has flowers");
   expect(requests[0].text).toBe("A quiet garden holds a story. Many flowers grow beside it.");
   await page.keyboard.press("Escape"); await expect(page.locator(".reader-selection-handle")).toHaveCount(0);
   await context.setOffline(true); await page.reload(); await expect(page.locator('.pdf-page-stage[data-reader-active][data-rendered="true"]')).toBeVisible();
   await page.locator(".pdf-page-stage[data-reader-active]").evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
   await holdWord(page, session, "garden"); await dragHandle(page, session, "end", "it."); await dragHandle(page, session, "start", "A quiet");
-  await toolbar.getByRole("button", { name: "Explain this sentence", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Explain this sentence", exact: true })).toContainText("quiet garden has flowers"); expect(requests).toHaveLength(1);
+  await toolbar.getByRole("button", { name: "Summarize paragraph", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Paragraph summary", exact: true })).toContainText("quiet garden has flowers"); expect(requests).toHaveLength(1);
   await page.keyboard.press("Escape");
   // The optional reflowed text uses the same handles and selection actions.
   await session.detach(); expect(errors).toEqual([]);

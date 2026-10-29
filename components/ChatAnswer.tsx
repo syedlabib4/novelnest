@@ -28,11 +28,11 @@ function pageCitations() {
 const plugins = [pageCitations];
 const elements = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "ul", "ol", "li", "blockquote", "code", "pre", "br", "hr", "a"];
 
-export const ChatAnswer = memo(function ChatAnswer({ text, pageCount, onPage }: { text: string; pageCount: number; onPage: (number: number) => void }) {
+export const ChatAnswer = memo(function ChatAnswer({ text, pageCount = 0, onPage }: { text: string; pageCount?: number; onPage?: (number: number) => void }) {
   return <div className="chat-answer"><Markdown skipHtml allowedElements={elements} unwrapDisallowed remarkPlugins={plugins} components={{
     a: ({ href, children }) => {
       const match = href?.match(/^#book-page-(\d+)$/), number = Number(match?.[1]);
-      return match && number >= 1 && number <= pageCount
+      return match && number >= 1 && number <= pageCount && onPage
         ? <button type="button" className="chat-page-link" onClick={() => onPage(number)} aria-label={`Read page ${number}`}>{children}</button>
         : <span>{children}</span>;
     },

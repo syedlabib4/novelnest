@@ -89,12 +89,12 @@ export async function saveNovel(novel: Novel, pages: ReadingPage[]): Promise<voi
   });
 }
 // Progress belongs to this book; changing books never overwrites another place.
-export async function savePosition(id: string, page: number, scroll: number): Promise<void> {
+export async function savePosition(id: string, page: number, scroll: number, updatedAt = Date.now(), onlyIfNewer = false): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("books", "readwrite"); const store = tx.objectStore("books");
     const req = store.get(id);
-    req.onsuccess = () => { if (req.result) store.put({ ...req.result, currentPage: page, scroll }, id); };
+    req.onsuccess = () => { if (req.result && (!onlyIfNewer || updatedAt > (req.result.progressUpdatedAt ?? 0))) store.put({ ...req.result, currentPage: page, scroll, progressUpdatedAt: updatedAt }, id); };
     tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error);
   });
 }
@@ -186,7 +186,7 @@ export async function markCloudBook(id: string): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("books", "readwrite"), store = tx.objectStore("books"), request = store.get(id);
-    request.onsuccess = () => { if (request.result) store.put({ ...request.result, cloud: true }, id); };
+    request.onsuccess = () => { if (request.result) store.put({ ...request.result, cloud: true, pendingCloudUpload: false }, id); };
     tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }

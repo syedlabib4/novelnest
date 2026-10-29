@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addReadingInterval, dayKey, formatReadingTime, readingTotals, recordReadingTime } from "../lib/reading-time.ts";
 
-test("reading totals use local days, Monday weeks, and calendar months", () => {
-  const now = new Date(2026, 10, 1, 12); // Sunday: week crosses a month boundary.
+test("shared reading totals use Pakistan days, Monday weeks, and calendar months in every location", () => {
+  const now = new Date("2026-11-01T12:00:00+05:00"); // Sunday: week crosses a month boundary.
   const days = { "2026-10-25": 999, "2026-10-26": 120000, "2026-10-31": 60000, "2026-11-01": 180000, "2026-11-02": 999999 };
   assert.deepEqual(readingTotals(days, now), { today: 180000, week: 360000, month: 180000 });
-  assert.equal(dayKey(new Date(2026, 0, 1)), "2026-01-01");
-  const start = new Date(2026, 9, 31, 23, 59, 30).getTime();
+  assert.equal(dayKey(new Date("2025-12-31T19:00:00Z")), "2026-01-01");
+  assert.equal(dayKey(new Date("2026-01-01T00:00:00+05:00")), "2026-01-01");
+  const start = new Date("2026-10-31T23:59:30+05:00").getTime();
   assert.deepEqual(addReadingInterval({}, start, start + 90000), { "2026-10-31": 30000, "2026-11-01": 60000 });
   assert.deepEqual([0, 5000, 60000, 24360000].map(formatReadingTime), ["0m", "<1m", "1m", "6h 46m"]);
 });

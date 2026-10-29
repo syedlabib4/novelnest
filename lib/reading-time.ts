@@ -1,12 +1,19 @@
 export const READING_TIME_KEY = "reading-time-v1";
 export type ReadingTime = { days: Record<string, number>; lease?: { owner: string; until: number } };
-export const dayKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+export const READING_TIME_ZONE = "Asia/Karachi";
+const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: READING_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+export const dayKey = (date: Date) => {
+  const parts = calendar.formatToParts(date), value = (type: string) => parts.find(part => part.type === type)!.value;
+  return `${value("year")}-${value("month")}-${value("day")}`;
+};
 
 export function addReadingInterval(days: Record<string, number>, start: number, end: number) {
   const result = { ...days };
   while (start < end) {
-    const date = new Date(start), next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
-    const stop = Math.min(next, end), key = dayKey(date);
+    const key = dayKey(new Date(start));
+    // Pakistan standard time is UTC+05:00, independent of the device's zone.
+    const next = Date.parse(`${key}T00:00:00+05:00`) + 86400000;
+    const stop = Math.min(next, end);
     result[key] = (result[key] || 0) + stop - start;
     start = stop;
   }
@@ -26,8 +33,9 @@ export function recordReadingTime(previous: ReadingTime | undefined, owner: stri
 }
 
 export function readingTotals(days: Record<string, number>, now = new Date()) {
-  const today = dayKey(now), monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
-  const week = dayKey(monday), month = dayKey(new Date(now.getFullYear(), now.getMonth(), 1));
+  const today = dayKey(now), date = new Date(`${today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  const week = date.toISOString().slice(0, 10), month = `${today.slice(0, 7)}-01`;
   let weekTotal = 0, monthTotal = 0;
   for (const [date, value] of Object.entries(days)) {
     if (!Number.isFinite(value) || value < 0 || date > today) continue;

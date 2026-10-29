@@ -30,15 +30,21 @@ The private cloud shelf allows any number of books within a shared 100 MiB PDF u
 
 An atomic byte reservation in book_storage enforces the shared allowance for ready books and uploads in progress. Existing book metadata is migrated into the allowance automatically; deleting a book releases its reserved bytes. This cap covers original PDF bytes, not extracted text, indexes or MongoDB overhead. A book is listed only when every expected PDF part and text page has arrived. Incomplete uploads are cancelled/cleaned up, and expired reservations can be recovered. Deleting a cloud book removes its metadata, PDF parts and text; it also removes this browser's cached book, local progress and chat history. Other browsers may retain previously downloaded offline copies until removed there.
 
-Cloud books appear on the library shelf when connected. Opening an uncached book downloads it into IndexedDB for offline reading. Existing local books remain available; using chat with an old local book uploads that book when cloud storage is available. Reading position is local to each browser, not synchronized across devices. Clearing local data does not delete cloud books; remove those individually from the shelf.
+Cloud books appear on the library shelf when connected. Opening an uncached book downloads it into IndexedDB for offline reading. Existing local books remain available; using chat with an old local book uploads that book when cloud storage is available. Reading time and newer per-book positions sync through /api/progress to MongoDB for this one shared user. Clearing local data does not delete cloud books; remove those individually from the shelf.
 
 Atlas credentials are used only by server modules. The database user needs read/write and index-creation permissions on the selected database. Atlas Network Access must allow the actual hosting environment to connect. Existing hosting access protection is preserved. This is one private shared shelf, not a multi-account tenancy system.
+
+## Shared progress and offline recovery
+
+All devices use one shared reading history, with Asia/Karachi day/week/month boundaries. Each browser keeps its original local counters; MongoDB merges monotonic device/day contributions with atomic maximum updates, so replaying an upload does not add the same history twice. Online sync runs about every five seconds and on focus/reconnection. Cached totals include unsynced local reading while offline. Reopen the original browser online once to import pre-existing history; closed browsers cannot export their local history remotely. If several devices actively read at the same time, their measured reading time is combined.
+
+Per-book positions carry timestamps; older offline positions cannot overwrite newer positions. Newly opened cloud books download their latest metadata and PDF into IndexedDB. Library cloud errors are visible with Retry, and saved local books remain accessible. Legacy local-only books are uploaded automatically when the cloud becomes available; Sync local books also provides an explicit retry. Copies previously downloaded from a cloud book that was deleted elsewhere are not automatically reuploaded. New imports during offline operation or a temporary database outage are saved locally, marked pending, and retried on reconnection and periodically. Permanent validation errors and the 100 MiB cloud capacity limit remain explicit errors. A fresh device needs an initial connection to obtain books it has never downloaded. Clearing browser storage can remove unsynced books/history, so keep original PDFs.
 
 ## Read vertically
 
 VerticalBook opens one shared PDF.js document. Page placeholders preserve the continuous layout while canvases/text layers are rendered only near the viewport. Scrolling updates the current page and saves a page-relative offset; reopening restores that position. The page indicator can jump to a page or PDF table-of-contents entry. The floating zoom controls have been removed; existing saved magnification is preserved.
 
-The original PDF layout, images and fonts are preserved. Desktop pages keep the full-width layout with a small outer margin. Settings and chat float over the book instead of shrinking its width. Ctrl+F toggles browser fullscreen while reading, replacing Find on the reader page; Escape also exits fullscreen. Browser Back returns to the library.
+The original PDF layout, images and fonts are preserved. Desktop pages extend to the viewport edges. Settings and chat float over the book instead of shrinking its width. Ctrl+F toggles browser fullscreen while reading, replacing Find on the reader page; Escape also exits fullscreen. Browser Back returns to the library.
 
 Settings, Ask and the page counter fade after three seconds of inactivity and return on pointer movement, a tap or keyboard input. Dialogs, chat, active selection, control hover and keyboard focus keep them available. The reading atmosphere and three option checkboxes are hidden; atmosphere is off, while smooth transitions, online lookup and AI assistance are enabled. Settings also provides independent PDF page colours: Original white, Warm ivory and Dark grey. Colour filters affect only the displayed PDF (including pictures), preserve text selection and page dimensions, and are saved on this device.
 
@@ -74,6 +80,7 @@ The private GitHub source is https://github.com/syedlabib4/novelnest. The Vercel
 
 Next.js produces a static export in out/. Native Vercel functions provide:
 
+- /api/progress: shared reading-time counters and per-book positions.
 - /api/books: list/start/complete uploads, bounded PDF/text parts, download, OCR-text updates and deletion.
 - /api/chat: selected-book Gemini questions with page evidence and spoiler limits.
 - /api/meaning and /api/context: existing word and excerpt explanations.

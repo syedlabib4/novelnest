@@ -5,7 +5,7 @@ import { HttpError, json, checkOrigin, bodyBytes, bodyJson } from "./http.mjs";
 
 export const PART_BYTES = 1024 * 1024;
 const validId = value => typeof value === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(value);
-const metadata = book => ({ id: book.bookId, cloud: true, title: book.title, filename: book.filename, size: book.size, pageCount: book.pageCount, currentPage: 1, scroll: 0, addedAt: book.addedAt, outline: book.outline ?? [] });
+const metadata = book => ({ id: book.bookId, cloud: true, title: book.title, filename: book.filename, size: book.size, pageCount: book.pageCount, currentPage: book.progress?.page ?? 1, scroll: book.progress?.scroll ?? 0, progressUpdatedAt: book.progress?.updatedAt, addedAt: book.addedAt, outline: book.outline ?? [] });
 
 async function purge(db, book) {
   await Promise.all([db.collection("book_parts").deleteMany({ bookId: book.bookId }), db.collection("book_pages").deleteMany({ bookId: book.bookId })]);

@@ -9,6 +9,7 @@
   "functions": {
     "api/meaning.ts": { "maxDuration": 60 },
     "api/context.ts": { "maxDuration": 60 },
+    "api/progress.ts": { "maxDuration": 60 },
     "api/books.ts": { "maxDuration": 60 },
     "api/chat.ts": { "maxDuration": 60 }
   },

@@ -3,6 +3,8 @@ export interface Preferences { theme: Theme; pdfPageColor: "original" | "ivory" 
 export const defaultPreferences: Preferences = { theme: "sepia", pdfPageColor: "original", fontSize: 20, lineHeight: 1.9, font: "serif", onlineLookup: true, aiLookup: true, pdfZoom: 1, readingAmbience: "off", pageTransitions: true };
 export interface Novel {
   cloud?: boolean;
+  pendingCloudUpload?: boolean;
+  progressUpdatedAt?: number;
   id: string; title: string; filename: string; size: number;
   pageCount: number; currentPage: number; scroll: number; addedAt: string;
   pdf: Blob; outline: { title: string; page: number }[];

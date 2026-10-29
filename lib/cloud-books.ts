@@ -1,15 +1,21 @@
 import type { BookSummary, Novel, ReadingPage } from "./types";
 import { getPage, markCloudBook } from "./storage";
+export class CloudRequestError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
 
 async function result(response: Response) {
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.error || "The cloud shelf could not be reached. Your saved offline books are still available.");
+  if (!response.ok) throw new CloudRequestError(data?.error || "The cloud shelf could not be reached. Your saved offline books are still available.", response.status);
+  if (!data || typeof data !== "object") throw new Error("Cloud storage returned an unreadable response. Open the production link and retry; your offline books are safe.");
   return data;
 }
 export async function cloudBooks(signal?: AbortSignal): Promise<BookSummary[] | null> {
-  const response = await fetch("/api/books", { signal, cache: "no-store" });
+  const response = await fetch("/api/books", { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000), cache: "no-store" });
   if (response.status === 503) { const data = await response.json().catch(() => null); if (data?.configured === false) return null; throw new Error(data?.error || "Cloud storage is unavailable."); }
-  return (await result(response)).books;
+  const data = await result(response);
+  if (!Array.isArray(data.books)) throw new Error("Cloud books could not load. Please retry; your offline books are safe.");
+  return data.books;
 }
 export async function uploadCloudBook(novel: Novel, pages: ReadingPage[], signal: AbortSignal, onProgress: (progress: number, label: string) => void): Promise<boolean> {
   if (!navigator.onLine) throw new Error("Connect to upload a book to your cloud shelf. Your existing offline books are still available.");
@@ -41,6 +47,7 @@ export async function uploadCloudBook(novel: Novel, pages: ReadingPage[], signal
   }
 }
 export async function downloadCloudBook(summary: BookSummary): Promise<{ novel: Novel; pages: ReadingPage[] }> {
+  let latest = summary;
   const parts: ArrayBuffer[] = [], base = `/api/books?id=${encodeURIComponent(summary.id)}`;
   for (let i = 0; i < Math.ceil(summary.size / (1024 * 1024)); i++) {
     const response = await fetch(`${base}&part=${i}`, { cache: "no-store" });
@@ -48,9 +55,9 @@ export async function downloadCloudBook(summary: BookSummary): Promise<{ novel: 
     parts.push(await response.arrayBuffer());
   }
   const pages: ReadingPage[] = []; let start: number | null = 1;
-  while (start) { const data = await result(await fetch(`${base}&start=${start}`, { cache: "no-store" })); pages.push(...data.pages); start = data.next; }
+  while (start) { const data = await result(await fetch(`${base}&start=${start}`, { cache: "no-store" })); pages.push(...data.pages); start = data.next; if (data.book) latest = data.book; }
   if (pages.length !== summary.pageCount || parts.reduce((size, part) => size + part.byteLength, 0) !== summary.size) throw new Error("The cloud download was incomplete. Please retry.");
-  return { novel: { ...summary, cloud: true, pdf: new Blob(parts, { type: "application/pdf" }) }, pages };
+  return { novel: { ...latest, cloud: true, pdf: new Blob(parts, { type: "application/pdf" }) }, pages };
 }
 export async function deleteCloudBook(id: string) {
   const response = await fetch(`/api/books?id=${encodeURIComponent(id)}`, { method: "DELETE" });

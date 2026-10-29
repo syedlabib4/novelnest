@@ -19,22 +19,28 @@ test("a fresh device sees shared reading time, cloud books and the saved page", 
     });
     await context.route("**/api/books**", route => {
       const url = new URL(route.request().url());
+      if (url.searchParams.has("pdf")) {
+        const range = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range || "");
+        const start = range ? Number(range[1]) : 0, end = range ? Math.min(bytes.length - 1, Number(range[2])) : bytes.length - 1;
+        return route.fulfill({ status: range ? 206 : 200, body: bytes.subarray(start, end + 1), headers: { "Content-Type": "application/pdf", "Accept-Ranges": "bytes", ...(range ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` } : {}) } });
+      }
       if (url.searchParams.has("part")) return route.fulfill({ body: bytes, contentType: "application/octet-stream" });
       if (url.searchParams.has("id")) return route.fulfill({ json: { book, pages: [1, 2].map(number => ({ number, paragraphs: [`Shared story page ${number}`] })), next: null } });
       return route.fulfill({ json: { configured: true, books: [book] } });
     });
   };
-  const a = await browser.newContext({ timezoneId: "Asia/Karachi" }), b = await browser.newContext({ timezoneId: "America/New_York" });
+  const a = await browser.newContext({ timezoneId: "Asia/Karachi", serviceWorkers: "block" }), b = await browser.newContext({ timezoneId: "America/New_York", serviceWorkers: "block" });
   try {
     await route(a); await route(b);
     const first = await a.newPage(); await first.goto("/");
     await expect(first.getByRole("button", { name: "Read Shared story" })).toBeVisible();
     await first.evaluate(async ({ book, bytes }) => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => { const req = indexedDB.open("novelnest", 2); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+      const db = await new Promise<IDBDatabase>((resolve, reject) => { const req = indexedDB.open("novelnest", 3); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(["books", "state", "bookPages"], "readwrite");
+        const tx = db.transaction(["books", "bookSummaries", "state", "bookPages"], "readwrite");
         tx.objectStore("books").put({ ...book, currentPage: 2, progressUpdatedAt: 1000, pdf: new Blob([new Uint8Array(bytes)], { type: "application/pdf" }) }, book.id);
+        tx.objectStore("bookSummaries").put({ ...book, currentPage: 2, progressUpdatedAt: 1000 }, book.id);
         tx.objectStore("state").put({ days: { [day]: 37 * 60000 } }, "reading-time-v1");
         for (const number of [1, 2]) tx.objectStore("bookPages").put({ number, paragraphs: [`Shared story page ${number}`] }, [book.id, number]);
         tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
@@ -88,8 +94,8 @@ for (const offline of [false, true]) test(`imports during ${offline ? "offline o
   await page.getByLabel("Choose a novel PDF").setInputFiles({ name: "local-fallback.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) });
   await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
   const pending = () => page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>(resolve => { const req = indexedDB.open("novelnest", 2); req.onsuccess = () => resolve(req.result); });
-    const value = await new Promise<{ pendingCloudUpload?: boolean }[]>(resolve => { const req = db.transaction("books").objectStore("books").getAll(); req.onsuccess = () => resolve(req.result); });
+    const db = await new Promise<IDBDatabase>(resolve => { const req = indexedDB.open("novelnest", 3); req.onsuccess = () => resolve(req.result); });
+    const value = await new Promise<{ pendingCloudUpload?: boolean }[]>(resolve => { const req = db.transaction("bookSummaries").objectStore("bookSummaries").getAll(); req.onsuccess = () => resolve(req.result); });
     db.close(); return value[0]?.pendingCloudUpload;
   });
   await expect.poll(pending).toBe(true);

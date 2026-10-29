@@ -11,6 +11,7 @@ export async function database(env = process.env) {
         db.collection("book_slots").createIndex({ bookId: 1 }, { unique: true, sparse: true }),
         db.collection("book_parts").createIndex({ bookId: 1, number: 1 }, { unique: true }),
         db.collection("book_pages").createIndex({ bookId: 1, number: 1 }, { unique: true }),
+        db.collection("book_pages").createIndex({ bookId: 1, terms: 1, number: 1 }),
       ]);
       return db;
     }).catch(async error => { connection = undefined; await client.close(); throw error; });

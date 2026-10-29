@@ -7,6 +7,20 @@ export class AiProviderError extends Error {
   constructor(status = 502) { super("AI service unavailable"); this.status = status; }
 }
 const providerCooldowns = new Map();
+const providerHealth = new Map();
+export function recordProviderSuccess(name, env, duration) {
+  const key = providerKey(name, env), old = providerHealth.get(key);
+  if (providerHealth.size >= 100) providerHealth.delete(providerHealth.keys().next().value);
+  providerHealth.set(key, { ms: old ? old.ms * .6 + duration * .4 : duration, until: Date.now() + 300000 });
+}
+function healthScore(name, env, fallback) {
+  const value = providerHealth.get(providerKey(name, env));
+  return value?.until > Date.now() ? value.ms : fallback;
+}
+export function preferGemini(env) {
+  if (env.AI_COOLDOWNS_DISABLED === "true") return true;
+  return healthScore("Gemini", env, 5000) <= Math.min(...["Groq", "OpenRouter", "Mistral", "Cloudflare"].filter(name => providerAvailable(name, env)).map(name => healthScore(name, env, 10000)));
+}
 const providerKey = (name, env) => `${name}:${env[({ Gemini: "GEMINI_API_KEY", Groq: "GROQ_API_KEY", OpenRouter: "OPENROUTER_API_KEY", Mistral: "MISTRAL_API_KEY", Cloudflare: "CLOUDFLARE_API_TOKEN" })[name]] || ""}`;
 export function providerAvailable(name, env) {
   return env.AI_COOLDOWNS_DISABLED === "true" || (providerCooldowns.get(providerKey(name, env)) || 0) <= Date.now();
@@ -14,7 +28,8 @@ export function providerAvailable(name, env) {
 export function recordProviderFailure(name, env, error) {
   const status = Number(error?.status ?? error?.statusCode);
   console.info(JSON.stringify({ event: "ai_provider_failure", provider: name, status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : 503 }));
-  if (env.AI_COOLDOWNS_DISABLED === "true" || (error?.status !== 429 && error?.statusCode !== 429)) return;
+  if (env.AI_COOLDOWNS_DISABLED === "true") return;
+  if (status !== 429) { providerCooldowns.set(providerKey(name, env), Date.now() + (status === 404 || status === 401 || status === 403 ? 300000 : 30000)); return; }
   if (providerCooldowns.size > 100) for (const [key, until] of providerCooldowns) if (until <= Date.now()) providerCooldowns.delete(key);
   const retry = error.responseHeaders?.["retry-after"];
   const duration = error.retryMs || (retry ? (/^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()) : 60000);
@@ -77,7 +92,7 @@ export function backupProviders(env, { chat = false, overrides = {} } = {}) {
     { enabled: !!env.OPENROUTER_API_KEY, provider: "OpenRouter", call: overrides.requestOpenRouter || requestOpenRouter, timeout: times.OpenRouter },
     { enabled: mistral, provider: "Mistral", call: overrides.requestMistral || requestMistral, timeout: times.Mistral },
     { enabled: cf, provider: "Cloudflare", call: overrides.requestCloudflare || requestCloudflare, timeout: times.Cloudflare },
-  ].map(backup => ({ ...backup, enabled: backup.enabled && providerAvailable(backup.provider, env), call: async (...args) => { try { return await backup.call(...args); } catch (error) { recordProviderFailure(backup.provider, env, error); throw error; } } }));
+  ].map((backup, index) => ({ ...backup, score: env.AI_COOLDOWNS_DISABLED === "true" ? index : healthScore(backup.provider, env, 10000 + index), enabled: backup.enabled && providerAvailable(backup.provider, env), call: async (...args) => { const started = Date.now(); try { const result = await backup.call(...args); recordProviderSuccess(backup.provider, env, Date.now() - started); return result; } catch (error) { recordProviderFailure(backup.provider, env, error); throw error; } } })).sort((a, b) => a.score - b.score);
 }
 
 export async function requestCloudflare(request, env, { messages, schema, maxTokens = 1400, onChunk, timeout = 16000 }, fetcher = fetch) {

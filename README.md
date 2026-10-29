@@ -97,6 +97,12 @@ The alternative Sites Worker artifact still supports the original dictionary/con
 
 ## Verification
 
+The reader opens local imports after extracting only the first page. Remaining text is indexed in the background and search/chat wait for indexing when necessary. IndexedDB version 3 adds a lightweight bookSummaries store, migrated atomically from earlier libraries; PDF blobs remain in books. Progress and sync flags are read from summaries. Library/reader navigation uses the client router so ongoing work survives route changes. Routine background-save notices are suppressed; actionable capacity errors remain visible.
+
+One AppProvider coordinator polls progress every ten seconds while visible, sending changed positions and day counters. Unchanged progress polls are skipped for up to thirty seconds; focus/online refresh immediately. Shelf refresh runs separately. Uploads/downloads transfer at most three binary parts concurrently. Authenticated upload-status requests allow retries to skip already stored binary parts; text is refreshed to preserve edits. A cloud-only PDF opens through a private same-origin byte-range endpoint before a complete offline copy is cached. Search waits for its complete cached text. Closing the app may interrupt background work; later visits retry it.
+
+Newly uploaded and OCR-updated pages include indexed search terms. Focused chat queries fetch nearby and matching pages; broad queries combine matching and distributed pages. Existing cloud books are indexed on their first compatible full-boundary query. Spoiler filters apply to every retrieval query. Provider health and successful timing samples influence routing for five minutes within a warm instance; unavailable providers cool down and generation has a forty-second overall budget. These changes do not enable paid models or guarantee a particular latency.
+
 ~~~sh
 npm run typecheck
 npm run build

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { database } from "./database.mjs";
 import { storageQuota, reserveStorage, releaseStorage, STORAGE_BYTES, MAX_BOOK_BYTES } from "./book-storage.mjs";
 import { HttpError, json, checkOrigin, bodyBytes, bodyJson } from "./http.mjs";
+import { pdfResponse } from "./pdf-range.mjs";
+import { searchTerms } from "./search-index.mjs";
 
 export const PART_BYTES = 1024 * 1024;
 const validId = value => typeof value === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(value);
@@ -15,7 +17,7 @@ async function purge(db, book) {
 function validatePage(page, count) {
   if (!page || !Number.isInteger(page.number) || page.number < 1 || page.number > count || !Array.isArray(page.paragraphs) || page.paragraphs.some(p => typeof p !== "string") || page.paragraphs.join("\n").length > 500000) throw new HttpError(400, "The book contains an invalid text page.");
   // Word boxes are local reading aids; only plain text is needed by book chat.
-  return { number: page.number, paragraphs: page.paragraphs };
+  return { number: page.number, paragraphs: page.paragraphs, terms: searchTerms(page.paragraphs.join(" ")) };
 }
 
 export async function handleBooks(request, env = process.env, getDatabase = database) {
@@ -25,7 +27,7 @@ export async function handleBooks(request, env = process.env, getDatabase = data
     const url = new URL(request.url), id = url.searchParams.get("id");
     if (id && !validId(id)) throw new HttpError(400, "Invalid book.");
     const db = await getDatabase(env), slots = db.collection("book_slots");
-    const quota = await storageQuota(db);
+    const quota = !id ? await storageQuota(db) : null;
     if (request.method === "GET" && !id) {
       const books = await slots.find({ status: "ready" }).sort({ addedAt: -1 }).toArray();
       const usage = await quota.findOne({ _id: "pdf-storage" });
@@ -67,6 +69,12 @@ export async function handleBooks(request, env = process.env, getDatabase = data
     if (!id) throw new HttpError(400, "Choose a book first.");
     const book = await slots.findOne({ bookId: id, status: { $in: ["ready", "uploading"] } });
     if (!book) throw new HttpError(404, "This book is no longer on your cloud shelf.");
+    if (["GET", "HEAD"].includes(request.method) && book.status === "ready" && url.searchParams.has("pdf")) return pdfResponse(request, db, book);
+    if (request.method === "GET" && book.status === "uploading" && url.searchParams.has("upload")) {
+      if (request.headers.get("x-upload-token") !== book.token) throw new HttpError(403, "This upload has expired.");
+      const parts = await db.collection("book_parts").find({ bookId: id }).project({ number: 1, _id: 0 }).toArray();
+      return json({ parts: parts.map(part => part.number) });
+    }
     if (["PUT", "POST"].includes(request.method) && book.status === "uploading" && request.headers.get("x-upload-token") !== book.token) throw new HttpError(403, "This upload has expired. Please retry.");
     if (request.method === "PUT") {
       if (book.status !== "uploading") throw new HttpError(409, "This book is already uploaded.");
@@ -80,7 +88,7 @@ export async function handleBooks(request, env = process.env, getDatabase = data
         const input = await bodyJson(request);
         if (!Array.isArray(input.pages) || !input.pages.length || input.pages.length > 50) throw new HttpError(400, "Send up to 50 text pages at a time.");
         const pages = input.pages.map(page => validatePage(page, book.pageCount));
-        await db.collection("book_pages").bulkWrite(pages.map(page => ({ updateOne: { filter: { bookId: id, number: page.number }, update: { $set: { paragraphs: page.paragraphs, characters: page.paragraphs.join("\n").length } }, upsert: true } })));
+        await db.collection("book_pages").bulkWrite(pages.map(page => ({ updateOne: { filter: { bookId: id, number: page.number }, update: { $set: { paragraphs: page.paragraphs, terms: page.terms, characters: page.paragraphs.join("\n").length } }, upsert: true } })));
       }
       await slots.updateOne({ _id: book._id, token: book.token, status: "uploading" }, { $set: { expiresAt: Date.now() + 30 * 60 * 1000 } });
       return json({ saved: true });
@@ -90,7 +98,7 @@ export async function handleBooks(request, env = process.env, getDatabase = data
       const [parts, pages, totals] = await Promise.all([db.collection("book_parts").countDocuments({ bookId: id }), db.collection("book_pages").countDocuments({ bookId: id }), db.collection("book_pages").aggregate([{ $match: { bookId: id } }, { $group: { _id: null, characters: { $sum: "$characters" } } }]).toArray()]);
       if (parts !== Math.ceil(book.size / PART_BYTES) || pages !== book.pageCount) throw new HttpError(409, "The book upload is incomplete. Please retry.");
       if ((totals[0]?.characters || 0) > 8_000_000) throw new HttpError(413, "This book contains too much text.");
-      const ready = await slots.findOneAndUpdate({ _id: book._id, bookId: id, status: "uploading", token: book.token }, { $set: { status: "ready" }, $unset: { token: "", expiresAt: "" } }, { returnDocument: "after" });
+      const ready = await slots.findOneAndUpdate({ _id: book._id, bookId: id, status: "uploading", token: book.token }, { $set: { status: "ready", searchIndexVersion: 1 }, $unset: { token: "", expiresAt: "" } }, { returnDocument: "after" });
       if (!ready) throw new HttpError(409, "The book changed during upload. Please retry.");
       return json({ book: metadata(ready) });
     }
@@ -101,7 +109,7 @@ export async function handleBooks(request, env = process.env, getDatabase = data
     }
     if (request.method === "PATCH" && book.status === "ready") {
       const page = validatePage(await bodyJson(request), book.pageCount);
-      await db.collection("book_pages").updateOne({ bookId: id, number: page.number }, { $set: { paragraphs: page.paragraphs, characters: page.paragraphs.join("\n").length } });
+        await db.collection("book_pages").updateOne({ bookId: id, number: page.number }, { $set: { paragraphs: page.paragraphs, terms: page.terms, characters: page.paragraphs.join("\n").length } });
       return json({ saved: true });
     }
     if (request.method === "GET" && book.status === "ready") {

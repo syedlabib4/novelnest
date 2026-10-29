@@ -16,11 +16,10 @@ export function ReadingProgress() {
         if (active) { setTotals(readingTotals(combinedReadingDays(value?.days ?? {}, cloud))); setUnavailable(false); }
       }).catch(() => { if (active) setUnavailable(true); });
     };
-    const sync = () => { if (document.hidden) return; void syncReadingProgress().then(() => { if (active) { setSyncError(""); refresh(); } }).catch(error => { if (active) setSyncError(error.message); }); };
-    refresh(); sync(); const timer = window.setInterval(refresh, 5000), cloudTimer = window.setInterval(sync, 5000);
+    refresh(); const timer = window.setInterval(refresh, 5000);
     window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("online", sync); window.addEventListener("novelnest-progress-synced", refresh);
-    return () => { active = false; clearInterval(timer); clearInterval(cloudTimer); window.removeEventListener("online", sync); window.removeEventListener("novelnest-progress-synced", refresh); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+    window.addEventListener("novelnest-progress-synced", refresh);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("novelnest-progress-synced", refresh); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, []);
   return <section className="reading-time-card card" aria-labelledby="reading-time-title">
     <h2 id="reading-time-title" className="sr-only">Your Reading Progress</h2>

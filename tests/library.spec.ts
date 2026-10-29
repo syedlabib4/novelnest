@@ -49,7 +49,7 @@ test("the previous single-book database upgrades without losing the PDF, progres
     const value = (store: string, key: string) => new Promise<any>(resolve => { const r = db.transaction(store).objectStore(store).get(key); r.onsuccess = () => resolve(r.result); });
     const book = await value("books", "legacy-book"), dictionary = await value("dictionary", "migration-proof"), custom = await value("custom", "quiet"), vocabulary = await value("vocabulary", "quiet");
     const result = { version: db.version, pdf: book.pdf instanceof Blob && book.pdf.size > 100, page: book.currentPage, dictionary: dictionary.proof, custom: custom.definition, vocabulary: vocabulary.note, legacy: await value("state", "novel") }; db.close(); return result;
-  }); expect(evidence).toEqual({ version: 2, pdf: true, page: 2, dictionary: "preserved", custom: "My personal meaning", vocabulary: "Keep this", legacy: undefined });
+  }); expect(evidence).toEqual({ version: 3, pdf: true, page: 2, dictionary: "preserved", custom: "My personal meaning", vocabulary: "Keep this", legacy: undefined });
   await page.reload(); await expect(page.locator(".page-location>span")).toHaveText("2 / 3");
   await page.goto("/"); await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true", { timeout: 90000 });
   await context.setOffline(true); await page.getByRole("button", { name: "Read My existing novel", exact: true }).click(); await expect(page.locator(".pdf-text-layer[data-reader-active]")).toContainText("Bingley");

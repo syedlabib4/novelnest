@@ -30,6 +30,7 @@ test("book answers format Markdown safely, open at the beginning, and preserve p
   const chat = page.getByRole("complementary", { name: "Book companion" });
   await chat.getByRole("textbox", { name: "Ask about this book" }).fill("Who are the main characters and what are the themes?");
   await chat.getByRole("button", { name: "Send book question" }).click();
+  await expect(chat.getByRole("button", { name: "More detail", exact: true })).toBeEnabled({ timeout: 30000 });
   const heading = chat.getByRole("heading", { name: "Main characters", exact: true });
   await expect(heading).toBeVisible();
   await expect(chat.locator(".chat-answer strong").first()).toHaveText("Winston Smith");

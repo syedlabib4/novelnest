@@ -3,7 +3,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { LoaderCircle } from "lucide-react";
 import { PdfPage } from "./PdfPage";
-import { getPage, storageError } from "@/lib/storage";
+import { getPage, saveOcrPage, storageError } from "@/lib/storage";
 import type { Novel, ReadingPage } from "@/lib/types";
 import type { WordAnchor } from "./WordDefinitionPopup";
 
@@ -22,7 +22,15 @@ function PageSlot({ number, novel, doc, zoom, ratio, active, afterPage, onWord, 
   useEffect(() => {
     if (!near) return;
     let live = true;
-    void getPage(novel.id, number).then(value => { if (live) { if (!value) setError("This page is missing. Please reopen the book."); else setPage(value); } }).catch(e => { if (live) setError(storageError(e)); });
+    void (async () => {
+      let value = await getPage(novel.id, number);
+      if (!value) {
+        const source = await doc.getPage(number), content = await source.getTextContent();
+        value = { number, paragraphs: content.items.filter(item => "str" in item).map(item => "str" in item ? item.str : "").join(" ").trim().split(/\n\s*\n/) };
+        await saveOcrPage(novel.id, value);
+      }
+      if (live) setPage(value);
+    })().catch(e => { if (live) setError(storageError(e)); });
     return () => { live = false; };
   }, [near, novel.id, number]);
   useEffect(() => {
@@ -55,11 +63,14 @@ export const VerticalBook = forwardRef<VerticalBookHandle, Props>(function Verti
     let live = true; let task: ReturnType<typeof import("pdfjs-dist").getDocument> | undefined;
     void (async () => {
       const pdfjs = await import("pdfjs-dist");
-      const bytes = new Uint8Array(await novel.pdf.arrayBuffer()); if (!live) return;
+      const bytes = novel.remotePdf ? undefined : new Uint8Array(await novel.pdf.arrayBuffer()); if (!live) return;
       pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-      task = pdfjs.getDocument({ data: bytes, cMapUrl: "/cmaps/", cMapPacked: true, standardFontDataUrl: "/standard_fonts/", wasmUrl: "/wasm/" });
+      task = pdfjs.getDocument({ ...(bytes ? { data: bytes } : { url: `/api/books?id=${encodeURIComponent(novel.id)}&pdf=1`, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true }), cMapUrl: "/cmaps/", cMapPacked: true, standardFontDataUrl: "/standard_fonts/", wasmUrl: "/wasm/" });
       const document = await task.promise, first = await document.getPage(1), view = first.getViewport({ scale: 1 });
-      if (live) { setRatio(view.height / view.width); setDoc(document); }
+      if (live) {
+        setRatio(view.height / view.width); setDoc(document);
+        if (novel.remotePdf) setTimeout(() => { void import("@/lib/cloud-books").then(module => module.cacheRemoteBook(novel.id)).catch(() => {}); }, 1000);
+      }
     })().catch(() => { if (live) setError("This PDF could not be opened. Please reopen the book."); });
     return () => { live = false; void task?.destroy(); };
   }, [novel.id, novel.pdf]);

@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { Dialog } from "./Dialog";
-import { getBookTextPages } from "@/lib/storage";
+import { getBookTextPages, get } from "@/lib/storage";
+import { ensureBookIndexed } from "@/lib/book-indexing";
+import type { Novel } from "@/lib/types";
 
 export function BookSearch({ bookId, onPage }: { bookId: string; onPage: (page: number) => void }) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState("");
@@ -55,7 +57,7 @@ export function BookSearch({ bookId, onPage }: { bookId: string; onPage: (page: 
     if (!term) { setStatus("Search for a word, name or phrase in this book."); return; }
     setStatus("Searching…");
     const timer = setTimeout(() => {
-      void getBookTextPages(bookId).then(pages => {
+      void (async () => { const book = await get<Novel>("books", bookId); if (book) await ensureBookIndexed(book, undefined, setStatus); return getBookTextPages(bookId); })().then(pages => {
         if (cancelled) return;
         const matches: typeof results = [];
         for (const page of pages) {

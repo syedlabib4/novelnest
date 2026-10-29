@@ -2,7 +2,7 @@ import type { Novel, ReadingPage } from "./types";
 
 export const MAX_PDF_BYTES = 50 * 1024 * 1024;
 export const MAX_PDF_PAGES = 10_000;
-export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: number, label: string) => void): Promise<{ novel: Novel; pages: ReadingPage[] }> {
+export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: number, label: string) => void, previewOnly = false): Promise<{ novel: Novel; pages: ReadingPage[] }> {
   if (file.size > MAX_PDF_BYTES) throw new Error("This PDF is too large. Please choose a file smaller than 50 MB.");
   if (!/\.pdf$/i.test(file.name)) throw new Error("Please choose a PDF file.");
   onProgress(2, "Opening your PDF…");
@@ -20,7 +20,7 @@ export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: 
     if (doc.numPages > MAX_PDF_PAGES) throw new Error("This PDF has more than 10,000 pages. Please choose a shorter edition or split this document into parts.");
     const pages: ReadingPage[] = [];
     let characters = 0;
-    for (let number = 1; number <= doc.numPages; number++) {
+    for (let number = 1; number <= (previewOnly ? 1 : doc.numPages); number++) {
       signal.throwIfAborted();
       const page = await doc.getPage(number);
       const content = await page.getTextContent();
@@ -56,7 +56,7 @@ export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: 
     const metadata = await doc.getMetadata().catch(() => null);
     const info = metadata?.info as { Title?: string } | undefined;
     const outline: Novel["outline"] = [];
-    const pdfOutline = await doc.getOutline().catch(() => null);
+    const pdfOutline = previewOnly ? null : await doc.getOutline().catch(() => null);
     const walk = async (items: NonNullable<typeof pdfOutline>) => {
       for (const item of items) {
         try {
@@ -72,7 +72,7 @@ export async function parsePdf(file: File, signal: AbortSignal, onProgress: (n: 
     };
     if (pdfOutline) await walk(pdfOutline);
     signal.throwIfAborted();
-    return { novel: { id: crypto.randomUUID(), title: info?.Title?.trim() || file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "), filename: file.name, size: file.size, pageCount: doc.numPages, currentPage: 1, scroll: 0, addedAt: new Date().toISOString(), pdf: file, outline }, pages };
+    return { novel: { textIndexed: !previewOnly, id: crypto.randomUUID(), title: info?.Title?.trim() || file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "), filename: file.name, size: file.size, pageCount: doc.numPages, currentPage: 1, scroll: 0, addedAt: new Date().toISOString(), pdf: file, outline }, pages };
   } catch (error) {
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
     if (error instanceof Error && error.name === "PasswordException") throw new Error("This PDF is password protected. Please save an unlocked copy and try again.");

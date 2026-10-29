@@ -8,8 +8,8 @@ test("minimal reader controls retain settings without zoom buttons or an opaque 
   await expect(page.locator(".reader-footer")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const before = (await page.locator(".reading-paper").boundingBox())!.width;
   await page.getByRole("button", { name: "Reading settings" }).click();
-  await page.getByRole("button", { name: "Nightfall", exact: true }).click(); await page.keyboard.press("Escape");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Dark", exact: true }).click(); await page.keyboard.press("Escape");
+  await expect(page.locator(".reader-layout")).toHaveAttribute("data-pdf-color", "grey");
   await expect(page.getByRole("group", { name: "PDF zoom" })).toHaveCount(0);
   expect((await page.locator(".reading-paper").boundingBox())!.width).toBe(before);
   await expect(page.getByRole("button", { name: "Enter focus mode" })).toHaveCount(0);

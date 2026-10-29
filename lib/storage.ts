@@ -1,21 +1,25 @@
 import type { Novel, ReadingPage, Vocabulary, Meaning, BookSummary, Annotation } from "./types";
 
-const stores = ["state", "pages", "dictionary", "custom", "vocabulary", "books", "bookPages", "annotations"] as const;
+const stores = ["state", "pages", "dictionary", "custom", "vocabulary", "books", "bookPages", "annotations", "bookSummaries"] as const;
+const summary = ({ pdf, ...book }: Novel): BookSummary => book;
 type Store = typeof stores[number];
 let pending: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
   if (!pending) pending = new Promise((resolve, reject) => {
-    const request = indexedDB.open("novelnest", 2);
+    const request = indexedDB.open("novelnest", 3);
     request.onupgradeneeded = () => {
       const db = request.result, tx = request.transaction!;
       stores.forEach(name => { if (!db.objectStoreNames.contains(name)) db.createObjectStore(name); });
-      tx.objectStore("annotations").createIndex("bookId", "bookId");
+      if (!tx.objectStore("annotations").indexNames.contains("bookId")) tx.objectStore("annotations").createIndex("bookId", "bookId");
+      const existing = tx.objectStore("books").openCursor();
+      existing.onsuccess = () => { const cursor = existing.result; if (cursor) { tx.objectStore("bookSummaries").put(summary(cursor.value), cursor.key); cursor.continue(); } };
       // Upgrade the single-book library atomically, preserving its PDF and place.
       const legacy = tx.objectStore("state").get("novel");
       legacy.onsuccess = () => {
         const book = legacy.result as Novel | undefined;
         if (!book) return;
         tx.objectStore("books").put(book, book.id);
+        tx.objectStore("bookSummaries").put(summary(book), book.id);
         tx.objectStore("state").put(book.id, "active-book");
         const pages = tx.objectStore("pages").openCursor();
         pages.onsuccess = () => {
@@ -37,6 +41,11 @@ function database(): Promise<IDBDatabase> {
 }
 export async function get<T>(store: Store, key: IDBValidKey): Promise<T | undefined> {
   const db = await database();
+  if (store === "books") return new Promise((resolve, reject) => {
+    const tx = db.transaction(["books", "bookSummaries"]), book = tx.objectStore("books").get(key), meta = tx.objectStore("bookSummaries").get(key);
+    tx.oncomplete = () => resolve(book.result ? { ...book.result, ...meta.result } : undefined);
+    tx.onerror = () => reject(tx.error);
+  });
   return new Promise((resolve, reject) => {
     const request = db.transaction(store).objectStore(store).get(key);
     request.onsuccess = () => resolve(request.result);
@@ -46,8 +55,9 @@ export async function get<T>(store: Store, key: IDBValidKey): Promise<T | undefi
 export async function put(store: Store, key: IDBValidKey, value: unknown): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, "readwrite");
+    const tx = db.transaction(store === "books" ? ["books", "bookSummaries"] : store, "readwrite");
     tx.objectStore(store).put(value, key);
+    if (store === "books") tx.objectStore("bookSummaries").put(summary(value as Novel), key);
     tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
@@ -81,9 +91,10 @@ export async function allVocabulary(): Promise<Vocabulary[]> {
 export async function saveNovel(novel: Novel, pages: ReadingPage[]): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["state", "books", "bookPages"], "readwrite");
+    const tx = db.transaction(["state", "books", "bookPages", "bookSummaries"], "readwrite");
     for (const page of pages) tx.objectStore("bookPages").put(page, [novel.id, page.number]);
     tx.objectStore("books").put(novel, novel.id);
+    tx.objectStore("bookSummaries").put(summary(novel), novel.id);
     tx.objectStore("state").put(novel.id, "active-book");
     tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error);
   });
@@ -92,7 +103,7 @@ export async function saveNovel(novel: Novel, pages: ReadingPage[]): Promise<voi
 export async function savePosition(id: string, page: number, scroll: number, updatedAt = Date.now(), onlyIfNewer = false): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("books", "readwrite"); const store = tx.objectStore("books");
+    const tx = db.transaction("bookSummaries", "readwrite"); const store = tx.objectStore("bookSummaries");
     const req = store.get(id);
     req.onsuccess = () => { if (req.result && (!onlyIfNewer || updatedAt > (req.result.progressUpdatedAt ?? 0))) store.put({ ...req.result, currentPage: page, scroll, progressUpdatedAt: updatedAt }, id); };
     tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error);
@@ -110,6 +121,24 @@ export async function getNovel(): Promise<Novel | undefined> {
   return id ? get<Novel>("books", id) : undefined;
 }
 export const getPage = (bookId: string, page: number) => get<ReadingPage>("bookPages", [bookId, page]);
+export async function patchBook(id: string, patch: Partial<Novel>, pages: ReadingPage[] = []): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["books", "bookSummaries", "bookPages"], "readwrite");
+    const book = tx.objectStore("books").get(id), meta = tx.objectStore("bookSummaries").get(id);
+    meta.onsuccess = () => {
+      if (!book.result || !meta.result) return;
+      const next = { ...book.result, ...meta.result, ...patch };
+      tx.objectStore("books").put(next, id); tx.objectStore("bookSummaries").put(summary(next), id);
+      for (const page of pages) {
+        const old = tx.objectStore("bookPages").get([id, page.number]);
+        old.onsuccess = () => { if (!old.result?.ocr) tx.objectStore("bookPages").put(page, [id, page.number]); };
+      }
+    };
+    tx.oncomplete = () => book.result ? resolve() : reject(new Error("This book was removed."));
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
 export async function getBookTextPages(bookId: string): Promise<ReadingPage[]> {
   const db = await database();
   return new Promise((resolve, reject) => {
@@ -130,8 +159,8 @@ export async function saveOcrPage(bookId: string, page: ReadingPage): Promise<vo
 export async function allBooks(): Promise<BookSummary[]> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const request = db.transaction("books").objectStore("books").getAll();
-    request.onsuccess = () => resolve((request.result as Novel[]).map(({ pdf, ...book }) => book).sort((a, b) => b.addedAt.localeCompare(a.addedAt)));
+    const request = db.transaction("bookSummaries").objectStore("bookSummaries").getAll();
+    request.onsuccess = () => resolve((request.result as BookSummary[]).sort((a, b) => b.addedAt.localeCompare(a.addedAt)));
     request.onerror = () => reject(request.error);
   });
 }
@@ -141,15 +170,16 @@ export async function activateBook(id: string): Promise<Novel> {
     const tx = db.transaction(["books", "state"], "readwrite");
     const request = tx.objectStore("books").get(id);
     request.onsuccess = () => { if (request.result) tx.objectStore("state").put(id, "active-book"); };
-    tx.oncomplete = () => request.result ? resolve(request.result) : reject(new Error("This book is no longer on your shelf."));
+    tx.oncomplete = () => { if (request.result) void get<Novel>("books", id).then(value => resolve(value!)).catch(reject); else reject(new Error("This book is no longer on your shelf.")); };
     tx.onabort = tx.onerror = () => reject(tx.error);
   });
 }
 export async function deleteBook(id: string): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["books", "bookPages", "annotations", "state"], "readwrite");
+    const tx = db.transaction(["books", "bookPages", "annotations", "state", "bookSummaries"], "readwrite");
     tx.objectStore("books").delete(id);
+    tx.objectStore("bookSummaries").delete(id);
     tx.objectStore("state").delete(`book-chat:${id}`);
     tx.objectStore("state").delete(`book-cover:${id}`);
     tx.objectStore("bookPages").delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
@@ -186,7 +216,7 @@ export const getCustom = (word: string) => get<Meaning>("custom", word);
 export async function markCloudBook(id: string): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("books", "readwrite"), store = tx.objectStore("books"), request = store.get(id);
+    const tx = db.transaction("bookSummaries", "readwrite"), store = tx.objectStore("bookSummaries"), request = store.get(id);
     request.onsuccess = () => { if (request.result) store.put({ ...request.result, cloud: true, pendingCloudUpload: false }, id); };
     tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error);
   });

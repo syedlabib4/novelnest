@@ -2,6 +2,8 @@ export type Theme = "sepia" | "pink" | "dark" | "black";
 export interface Preferences { theme: Theme; pdfPageColor: "original" | "ivory" | "grey"; fontSize: number; lineHeight: number; font: "serif" | "sans"; onlineLookup: boolean; aiLookup: boolean; pdfZoom: number; readingAmbience: "theme" | "rain" | "stars" | "off"; pageTransitions: boolean }
 export const defaultPreferences: Preferences = { theme: "sepia", pdfPageColor: "original", fontSize: 20, lineHeight: 1.9, font: "serif", onlineLookup: true, aiLookup: true, pdfZoom: 1, readingAmbience: "off", pageTransitions: true };
 export interface Novel {
+  textIndexed?: boolean;
+  remotePdf?: boolean;
   cloud?: boolean;
   pendingCloudUpload?: boolean;
   progressUpdatedAt?: number;

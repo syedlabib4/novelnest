@@ -13,7 +13,7 @@ export function Library() {
   const featured = novel ?? [...books].sort((a, b) => (b.progressUpdatedAt ?? 0) - (a.progressUpdatedAt ?? 0))[0];
   const percent = featured ? Math.round(featured.currentPage / featured.pageCount * 100) : 0;
   return <Shell>
-    <div className="home-heading"><h1>{featured ? "Welcome back." : "Your next chapter awaits."}</h1></div>
+    <div className="home-heading"><h1>{featured ? "A good story awaits." : "Your next chapter awaits."}</h1></div>
     <section className={`home-continue card ${dragging ? "is-dragging" : ""}`} aria-label="Continue reading" onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }} onDrop={e => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file) acceptFile(file); }}>
       <h2>{featured ? "Continue reading" : "Make room for a good book"}</h2>
       {!loaded ? <div className="home-empty"><LoaderCircle className="spin" /><p>Finding your place…</p></div> : featured ? <div className="home-continue-row">

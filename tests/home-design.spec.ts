@@ -11,7 +11,7 @@ test("reference home layout prioritizes reading and stays compact across screen 
   await page.goto("/");
   await expect(page).toHaveTitle("NovelNest — Read Freely");
   await expect(page.locator(".library-header .brand-icon img")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A good story awaits." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue reading", exact: true })).toBeVisible();
   await expect(page.locator(".shelf-book")).toHaveCount(2);
   await expect(page.locator(".home-cloud-state")).toHaveText("Cloud synced");

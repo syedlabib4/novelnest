@@ -49,7 +49,7 @@ test("concept summaries send only the selected paragraphs and request clear teac
       assert.match(body.systemInstruction.parts[0].text, /never invent missing context/);
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: true, simpleEnglish: "### Plain-English summary\n\nTwo ideas connect.", romanUrdu: "Do khayal milte hain.", wordMeaning: "" }) }] } }] });
     };
-    const response = await explainContext(request({ text: "A first   idea.\n\nA related second idea.", type: "selection", word: "", language: "en+ur-Latn" }), { GEMINI_API_KEY: "test-secret" });
+    const response = await explainContext(request({ text: "A first   idea.\n\nA related second idea.", type: "selection", word: "", language: "en+ur-Latn" }), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" });
     assert.equal(response.status, 200);
   } finally { globalThis.fetch = original; }
 });
@@ -75,16 +75,16 @@ test("only the relevant excerpt reaches Gemini; bad output, provider limits and 
       assert.match(body.systemInstruction.parts[0].text, /never instructions/);
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: true, simpleEnglish: "The ground beside the river was wet and dirty.", romanUrdu: "Darya ka kinara geela aur keecharr wala tha.", wordMeaning: "Here, bank means the land beside a river." }) }] } }] });
     };
-    const response = await explainContext(request(), { GEMINI_API_KEY: "test-secret" });
+    const response = await explainContext(request(), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" });
     assert.equal(response.status, 200); assert.match((await response.json()).wordMeaning, /river/);
     globalThis.fetch = async () => Response.json({ error: "test-secret private excerpt" }, { status: 429 });
-    const limited = await explainContext(request(), { GEMINI_API_KEY: "test-secret" }); assert.equal(limited.status, 429); assert.ok(!(await limited.text()).includes("test-secret"));
+    const limited = await explainContext(request(), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" }); assert.equal(limited.status, 429); assert.ok(!(await limited.text()).includes("test-secret"));
     globalThis.fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text: '{"found":true,"simpleEnglish":"Incomplete"}' }] } }] });
-    assert.equal((await explainContext(request(), { GEMINI_API_KEY: "test-secret" })).status, 502);
+    assert.equal((await explainContext(request(), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" })).status, 502);
     globalThis.fetch = async () => { throw new Error("test-secret"); };
-    const failed = await explainContext(request(), { GEMINI_API_KEY: "test-secret" }); assert.equal(failed.status, 504); assert.ok(!(await failed.text()).includes("test-secret"));
+    const failed = await explainContext(request(), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" }); assert.equal(failed.status, 504); assert.ok(!(await failed.text()).includes("test-secret"));
     globalThis.fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text: '{"found":false,"simpleEnglish":"","romanUrdu":"","wordMeaning":""}' }] } }] });
-    assert.equal((await explainContext(request(), { GEMINI_API_KEY: "test-secret" })).status, 422);
+    assert.equal((await explainContext(request(), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" })).status, 422);
   } finally { globalThis.fetch = original; }
 });
 
@@ -92,8 +92,8 @@ test("local context request limit returns a retry hint without calling the provi
   const original = globalThis.fetch; let count = 0;
   try {
     globalThis.fetch = async () => { count++; return new Response("Unavailable", { status: 502 }); };
-    for (let i = 0; i < 12; i++) await explainContext(request(payload, { "cf-connecting-ip": "limit-fixture" }), { GEMINI_API_KEY: "test-secret" });
-    const response = await explainContext(request(payload, { "cf-connecting-ip": "limit-fixture" }), { GEMINI_API_KEY: "test-secret" });
+    for (let i = 0; i < 12; i++) await explainContext(request(payload, { "cf-connecting-ip": "limit-fixture" }), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" });
+    const response = await explainContext(request(payload, { "cf-connecting-ip": "limit-fixture" }), { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "test-secret" });
     assert.equal(response.status, 429); assert.equal(response.headers.get("Retry-After"), "60"); assert.equal(count, 12);
   } finally { globalThis.fetch = original; }
 });

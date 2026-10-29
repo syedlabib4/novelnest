@@ -15,7 +15,7 @@ export function useReadingClock(enabled: boolean) {
       const elapsed = running ? Math.max(0, tick - monotonic) : 0;
       wall = end; monotonic = tick; running = next;
       void updateState<ReadingTime>(READING_TIME_KEY, previous => recordReadingTime(previous, owner, start, end, elapsed, next))
-        .then(() => { if (!next || end - lastCloudSync >= 4000) { lastCloudSync = end; void syncReadingProgress().catch(() => {}); } })
+        .then(() => { if (!document.hidden && (!next || end - lastCloudSync >= 4000)) { lastCloudSync = end; void syncReadingProgress().catch(() => {}); } })
         .catch(() => { /* Storage failure must never interrupt reading. */ });
     };
     const sync = () => flush(document.visibilityState === "visible" && document.hasFocus());

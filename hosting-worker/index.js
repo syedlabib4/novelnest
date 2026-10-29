@@ -6,6 +6,55 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 export class AiProviderError extends Error {
   constructor(status = 502) { super("AI service unavailable"); this.status = status; }
 }
+const providerCooldowns = new Map();
+const providerKey = (name, env) => `${name}:${env[({ Gemini: "GEMINI_API_KEY", Groq: "GROQ_API_KEY", OpenRouter: "OPENROUTER_API_KEY", Mistral: "MISTRAL_API_KEY", Cloudflare: "CLOUDFLARE_API_TOKEN" })[name]] || ""}`;
+export function providerAvailable(name, env) {
+  return env.AI_COOLDOWNS_DISABLED === "true" || (providerCooldowns.get(providerKey(name, env)) || 0) <= Date.now();
+}
+export function recordProviderFailure(name, env, error) {
+  const status = Number(error?.status ?? error?.statusCode);
+  console.info(JSON.stringify({ event: "ai_provider_failure", provider: name, status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : 503 }));
+  if (env.AI_COOLDOWNS_DISABLED === "true" || (error?.status !== 429 && error?.statusCode !== 429)) return;
+  if (providerCooldowns.size > 100) for (const [key, until] of providerCooldowns) if (until <= Date.now()) providerCooldowns.delete(key);
+  const retry = error.responseHeaders?.["retry-after"];
+  const duration = error.retryMs || (retry ? (/^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()) : 60000);
+  if (providerCooldowns.size >= 100) providerCooldowns.delete(providerCooldowns.keys().next().value);
+  providerCooldowns.set(providerKey(name, env), Date.now() + (Number.isFinite(duration) ? Math.min(86400000, Math.max(1000, duration)) : 60000));
+}
+function responseFailure(response) {
+  const error = new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+  const retry = response.headers.get("retry-after");
+  error.retryMs = retry ? (/^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()) : 60000;
+  return error;
+}
+
+export async function readProviderStream(response, onChunk, signal) {
+  if (!response.body) throw new AiProviderError(502);
+  const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = "", answer = "", finished = false;
+  try {
+    while (!finished) {
+      signal.throwIfAborted();
+      const { value, done } = await reader.read();
+      buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, "\n");
+      if (buffer.length > 200000) throw new AiProviderError(502);
+      let at;
+      while ((at = buffer.indexOf("\n\n")) >= 0) {
+        const event = buffer.slice(0, at); buffer = buffer.slice(at + 2);
+        const data = event.split("\n").filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\n");
+        if (!data) continue;
+        if (data === "[DONE]") { finished = true; break; }
+        const item = JSON.parse(data);
+        if (item.error || item.success === false) throw new AiProviderError(502);
+        if (item.choices?.[0]?.finish_reason === "length") throw new AiProviderError(502);
+        const text = item.choices?.[0]?.delta?.content ?? item.response ?? item.result?.response;
+        if (typeof text === "string" && text) { answer += text; if (answer.length > 20000) throw new AiProviderError(502); onChunk(text); }
+      }
+      if (done) break;
+    }
+    if (!finished || !answer.trim()) throw new AiProviderError(502);
+    return answer.trim();
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+}
 
 export const mistralEnabled = env => env.MISTRAL_ENABLED === "true" && !!env.MISTRAL_API_KEY;
 export const cloudflareEnabled = env => env.CLOUDFLARE_ENABLED === "true" && !!env.CLOUDFLARE_API_TOKEN && /^[a-f0-9]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID || "");
@@ -28,10 +77,10 @@ export function backupProviders(env, { chat = false, overrides = {} } = {}) {
     { enabled: !!env.OPENROUTER_API_KEY, provider: "OpenRouter", call: overrides.requestOpenRouter || requestOpenRouter, timeout: times.OpenRouter },
     { enabled: mistral, provider: "Mistral", call: overrides.requestMistral || requestMistral, timeout: times.Mistral },
     { enabled: cf, provider: "Cloudflare", call: overrides.requestCloudflare || requestCloudflare, timeout: times.Cloudflare },
-  ];
+  ].map(backup => ({ ...backup, enabled: backup.enabled && providerAvailable(backup.provider, env), call: async (...args) => { try { return await backup.call(...args); } catch (error) { recordProviderFailure(backup.provider, env, error); throw error; } } }));
 }
 
-export async function requestCloudflare(request, env, { messages, schema, maxTokens = 1400, timeout = 16000 }, fetcher = fetch) {
+export async function requestCloudflare(request, env, { messages, schema, maxTokens = 1400, onChunk, timeout = 16000 }, fetcher = fetch) {
   if (!cloudflareEnabled(env)) throw new AiProviderError(503);
   const model = env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.1-8b-instruct";
   if (!["@cf/meta/llama-3.1-8b-instruct", "@cf/meta/llama-3.2-3b-instruct", "@cf/meta/llama-3.2-1b-instruct"].includes(model)) throw new AiProviderError(503);
@@ -40,9 +89,10 @@ export async function requestCloudflare(request, env, { messages, schema, maxTok
     const response = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]),
-      body: JSON.stringify({ messages, temperature: .1, max_tokens: maxTokens, ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}) }),
+      body: JSON.stringify({ messages, temperature: .1, max_tokens: maxTokens, ...(onChunk ? { stream: true } : {}), ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}) }),
     });
-    if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+    if (!response.ok) throw responseFailure(response);
+    if (onChunk) return await readProviderStream(response, onChunk, request.signal);
     const data = await response.json();
     if (!data.success) throw new AiProviderError(502);
     const value = data.result?.response, text = typeof value === "string" ? value : value && typeof value === "object" ? JSON.stringify(value) : "";
@@ -51,7 +101,7 @@ export async function requestCloudflare(request, env, { messages, schema, maxTok
   } catch (error) { if (error instanceof AiProviderError) throw error; throw new AiProviderError(504); }
 }
 
-export async function requestMistral(request, env, { messages, schema, maxTokens = 1800, timeout = 15000 }, fetcher = fetch) {
+export async function requestMistral(request, env, { messages, schema, maxTokens = 1800, onChunk, timeout = 15000 }, fetcher = fetch) {
   // Explicit opt-in requires the owner to confirm the account's Free mode.
   if (!mistralEnabled(env)) throw new AiProviderError(503);
   const model = env.MISTRAL_MODEL || "mistral-small-latest";
@@ -61,11 +111,12 @@ export async function requestMistral(request, env, { messages, schema, maxTokens
     const response = await fetcher("https://api.mistral.ai/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.MISTRAL_API_KEY}` },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]),
-      body: JSON.stringify({ model, messages, temperature: .1, max_tokens: maxTokens,
+      body: JSON.stringify({ model, messages, temperature: .1, max_tokens: maxTokens, ...(onChunk ? { stream: true } : {}),
         ...(schema ? { response_format: { type: "json_schema", json_schema: { name: "reading_explanation", strict: true, schema } } } : {}),
       }),
     });
-    if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+    if (!response.ok) throw responseFailure(response);
+    if (onChunk) return await readProviderStream(response, onChunk, request.signal);
     const data = await response.json(), choice = data.choices?.[0], text = choice?.message?.content;
     if (choice?.finish_reason === "length" || typeof text !== "string" || !text.trim()) throw new AiProviderError(502);
     return text.trim();
@@ -74,7 +125,7 @@ export async function requestMistral(request, env, { messages, schema, maxTokens
 
 // Shared by the native book-chat function and the portable word/context Worker.
 // Only the final answer is returned; provider errors and reasoning stay private.
-export async function requestGroq(request, env, { messages, schema, maxTokens = 1800, timeout = 12000 }, fetcher = fetch) {
+export async function requestGroq(request, env, { messages, schema, maxTokens = 1800, onChunk, timeout = 12000 }, fetcher = fetch) {
   if (!env.GROQ_API_KEY) throw new AiProviderError(503);
   const model = env.GROQ_MODEL || "openai/gpt-oss-120b";
   if (!/^[a-zA-Z0-9][a-zA-Z0-9./_-]{0,100}$/.test(model)) throw new AiProviderError(503);
@@ -83,19 +134,20 @@ export async function requestGroq(request, env, { messages, schema, maxTokens = 
     const response = await fetcher("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]),
-      body: JSON.stringify({ model, messages, temperature: .1, max_completion_tokens: maxTokens,
+      body: JSON.stringify({ model, messages, temperature: .1, max_completion_tokens: maxTokens, ...(onChunk ? { stream: true } : {}),
         ...(model.startsWith("openai/gpt-oss-") ? { reasoning_effort: "low", include_reasoning: false } : {}),
         ...(schema ? { response_format: { type: "json_schema", json_schema: { name: "reading_explanation", strict: true, schema } } } : {}),
       }),
     });
-    if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+    if (!response.ok) throw responseFailure(response);
+    if (onChunk) return await readProviderStream(response, onChunk, request.signal);
     const data = await response.json(), choice = data.choices?.[0], text = choice?.message?.content;
     if (choice?.finish_reason === "length" || typeof text !== "string" || !text.trim()) throw new AiProviderError(502);
     return text.trim();
   } catch (error) { if (error instanceof AiProviderError) throw error; throw new AiProviderError(504); }
 }
 
-export async function requestOpenRouter(request, env, { messages, schema, maxTokens = 1800, timeout = 30000 }, fetcher = fetch) {
+export async function requestOpenRouter(request, env, { messages, schema, maxTokens = 1800, onChunk, timeout = 30000 }, fetcher = fetch) {
   if (!env.OPENROUTER_API_KEY) throw new AiProviderError(503);
   const model = env.OPENROUTER_MODEL || "nvidia/nemotron-3.5-super-vl:free";
   // A configured account can contain paid credits; never spend them implicitly.
@@ -105,11 +157,12 @@ export async function requestOpenRouter(request, env, { messages, schema, maxTok
     const response = await fetcher("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]),
-      body: JSON.stringify({ model, messages, temperature: .1, max_tokens: maxTokens, provider: { require_parameters: true, max_price: { prompt: 0, completion: 0, request: 0 } },
+      body: JSON.stringify({ model, messages, temperature: .1, max_tokens: maxTokens, ...(onChunk ? { stream: true } : {}), provider: { require_parameters: true, max_price: { prompt: 0, completion: 0, request: 0 } },
         ...(schema ? { response_format: { type: "json_schema", json_schema: { name: "reading_explanation", strict: true, schema } } } : {}),
       }),
     });
-    if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+    if (!response.ok) throw responseFailure(response);
+    if (onChunk) return await readProviderStream(response, onChunk, request.signal);
     const data = await response.json(), choice = data.choices?.[0], text = choice?.message?.content;
     if (choice?.finish_reason === "length" || typeof text !== "string" || !text.trim()) throw new AiProviderError(502);
     return text.trim();
@@ -118,7 +171,7 @@ export async function requestOpenRouter(request, env, { messages, schema, maxTok
 
 async function structuredExplanation(request, env, payload, timeout, validate) {
   let failure = new AiProviderError(503);
-  if (env.GEMINI_API_KEY) {
+  if (env.GEMINI_API_KEY && providerAvailable("Gemini", env)) {
     try {
       const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
       if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new AiProviderError(503);
@@ -126,13 +179,13 @@ async function structuredExplanation(request, env, payload, timeout, validate) {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(cloudflareEnabled(env) ? 5000 : env.GROQ_API_KEY || env.OPENROUTER_API_KEY ? Math.min(timeout, 7000) : timeout)]), body: JSON.stringify(payload),
       });
-      if (!response.ok) throw new AiProviderError(response.status === 429 ? 429 : response.status >= 500 ? 502 : 503);
+      if (!response.ok) throw responseFailure(response);
       const data = await response.json(), parts = data.candidates?.[0]?.content?.parts;
       const raw = Array.isArray(parts) ? parts.filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("") : "";
       let value; try { value = JSON.parse(raw); } catch { throw new AiProviderError(502); }
       if (!validate(value)) throw new AiProviderError(502);
       return { value, provider: "Gemini" };
-    } catch (error) { failure = error instanceof AiProviderError ? error : new AiProviderError(504); }
+    } catch (error) { recordProviderFailure("Gemini", env, error); failure = error instanceof AiProviderError ? error : new AiProviderError(504); }
   }
   const options = {
     messages: [{ role: "system", content: payload.systemInstruction.parts.map(part => part.text).join("\n") },

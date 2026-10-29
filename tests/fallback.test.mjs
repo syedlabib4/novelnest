@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { defineWord, explainContext, requestGroq, requestOpenRouter, requestMistral, requestCloudflare } from "../hosting-worker/index.js";
 import { handleChat } from "../server/chat.mjs";
 
-const env = { GEMINI_API_KEY: "gemini-private-fixture", GROQ_API_KEY: "groq-private-fixture", MONGODB_URI: "mongo-private-fixture" };
+const env = { AI_COOLDOWNS_DISABLED: "true", GEMINI_API_KEY: "gemini-private-fixture", GROQ_API_KEY: "groq-private-fixture", MONGODB_URI: "mongo-private-fixture" };
 const word = { found: true, definition: "Land beside a river.", romanUrdu: "Darya ka kinara." };
 const excerpt = { found: true, simpleEnglish: "The river's edge was wet.", romanUrdu: "Darya ka kinara geela tha.", wordMeaning: "Bank means land beside a river." };
 let fixtureRequest = 0;

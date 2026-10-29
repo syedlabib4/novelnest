@@ -15,6 +15,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
   const [busy, setBusy] = useState(false), [status, setStatus] = useState(""), [error, setError] = useState(""), [coverage, setCoverage] = useState("");
   const [spoilerSafe, setSpoilerSafe] = useState(false), [ready, setReady] = useState(false);
   const [prepared, setPrepared] = useState(Boolean(novel.cloud));
+  const [streamingAnswer, setStreamingAnswer] = useState("");
   const request = useRef<AbortController | null>(null), scroll = useRef<HTMLDivElement>(null), inputRef = useRef<HTMLTextAreaElement>(null), panel = useRef<HTMLElement>(null), toggle = useRef<HTMLButtonElement>(null);
   const cacheKey = `book-chat:${novel.id}`;
   useEffect(() => {
@@ -40,7 +41,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
   const ask = async (question = input) => {
     const text = question.trim(); if (!text || busy || !ready || !online || !preferences.onlineLookup || !preferences.aiLookup) return;
     const controller = new AbortController(); request.current = controller;
-    setBusy(true); setError(""); setInput(""); setStatus("Reading your book…");
+    setBusy(true); setError(""); setInput(""); setStreamingAnswer(""); setStatus("Reading your book…");
     const next: Message[] = [...messages, { role: "user", content: text }];
     setMessages(next);
     try {
@@ -48,15 +49,34 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
       const currentPage = await getPage(novel.id, novel.currentPage);
       if (currentPage?.ocr) await syncRecognizedPage(novel.id, currentPage);
       setStatus("Thinking about your question…");
-      const response = await fetch("/api/chat", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookId: novel.id, messages: next.slice(-8).map(message => ({ ...message, content: message.content.slice(0, 4000) })), ...(spoilerSafe ? { throughPage: novel.currentPage } : {}) }), signal: controller.signal });
-      const data = await response.json().catch(() => null);
+      const response = await fetch("/api/chat", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify({ bookId: novel.id, currentPage: novel.currentPage, messages: next.slice(-8).map(message => ({ ...message, content: message.content.slice(0, 4000) })), ...(spoilerSafe ? { throughPage: novel.currentPage } : {}) }), signal: controller.signal });
+      let data;
+      if (response.headers.get("content-type")?.includes("application/x-ndjson") && response.body) {
+        const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = "", partial = "", lastPaint = 0;
+        try {
+          while (true) {
+            const chunk = await reader.read(); buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+            if (buffer.length > 100000) throw new Error("The reply was interrupted. Please retry.");
+            let end;
+            while ((end = buffer.indexOf("\n")) >= 0) {
+              const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line.trim()) continue;
+              const event = JSON.parse(line);
+              if (event.type === "error") throw new Error(event.error || "The reply was interrupted. Please retry.");
+              if (event.type === "delta" && typeof event.text === "string") { partial += event.text; if (partial.length > 20000) throw new Error("The reply was too long. Try a more focused question."); if (Date.now() - lastPaint > 80) { setStreamingAnswer(partial); setStatus("Writing your answer…"); lastPaint = Date.now(); } }
+              if (event.type === "done") data = event;
+            }
+            if (chunk.done) break;
+          }
+        } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+        if (!data) throw new Error("The reply was interrupted. Please retry.");
+      } else data = await response.json().catch(() => null);
       if (!response.ok || typeof data?.answer !== "string") throw new Error(data?.error || "The book companion could not answer. Please retry.");
       if (controller.signal.aborted) return;
       save([...next, { role: "assistant", content: data.answer }]);
       setCoverage(`${["Groq", "OpenRouter", "Mistral", "Cloudflare"].includes(data.provider) ? data.provider + " · " : ""}${data.coverage === "selected passages" ? "Selected passages" : "Book text"} · ${data.readablePages}/${data.totalPages} pages with readable text`);
     } catch (e) {
       if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : "Chat is unavailable right now."); setMessages(messages); setInput(text); }
-    } finally { if (request.current === controller) { setBusy(false); setStatus(""); } }
+    } finally { if (request.current === controller) { setBusy(false); setStatus(""); setStreamingAnswer(""); } }
   };
   const available = online && preferences.onlineLookup && preferences.aiLookup;
   return <>
@@ -67,7 +87,8 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
       <label className="book-chat-spoilers"><input type="checkbox" checked={spoilerSafe} onChange={e => setSpoilerSafe(e.target.checked)} />Avoid spoilers after page {novel.currentPage}</label>
       <div ref={scroll} className="book-chat-messages" role="log" aria-label="Book conversation" aria-live="polite" aria-relevant="additions text">
         {!messages.length && <div className="book-chat-welcome"><MessageCircle size={30} strokeWidth={1.3} /><h3>What’s on your mind?</h3><p>Explore the story, meet the characters, or make sense of a difficult idea.</p><div className="book-chat-suggestions">{["Give me a summary of this book.", "Who are the main characters or key people?", "What are the main themes and ideas?"].map(question => <button key={question} disabled={!available || busy || !ready} onClick={() => void ask(question)}>{question}</button>)}</div></div>}
-        {messages.map((message, index) => <article className={`book-chat-message ${message.role}`} key={index}><span className="chat-speaker">{message.role === "user" ? "YOU" : "BOOK COMPANION"}</span>{message.role === "assistant" ? <ChatAnswer text={message.content} pageCount={novel.pageCount} onPage={onPage} /> : <div>{message.content}</div>}</article>)}
+        {messages.map((message, index) => <article className={`book-chat-message ${message.role}`} key={index}><span className="chat-speaker">{message.role === "user" ? "YOU" : "BOOK COMPANION"}</span>{message.role === "assistant" ? <><ChatAnswer text={message.content} pageCount={novel.pageCount} onPage={onPage} />{index === messages.length - 1 && <button className="text-button" disabled={!available || busy} onClick={() => void ask("Please explain your last answer in more detail, with a clear example where the book supports it.")}>More detail</button>}</> : <div>{message.content}</div>}</article>)}
+        {busy && streamingAnswer && <article className="book-chat-message assistant"><span className="chat-speaker">BOOK COMPANION</span><ChatAnswer text={streamingAnswer} pageCount={novel.pageCount} onPage={onPage} /></article>}
         {busy && <p className="book-chat-thinking" role="status"><LoaderCircle className="spin" size={16} />{status}</p>}
       </div>
       {error && <p className="book-chat-error" role="alert">{error}</p>}

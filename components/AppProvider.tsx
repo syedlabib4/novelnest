@@ -85,17 +85,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!loaded) return;
     const refresh = (event?: Event) => { if (event?.type === "online") lastQueueAttempt.current = 0; if (!document.hidden) void refreshCloud(); };
     const synced = () => { if (!window.location.pathname.startsWith("/reader")) refresh(); };
-    refresh(); window.addEventListener("online", refresh); window.addEventListener("focus", refresh);
+    refresh(); window.addEventListener("online", refresh); window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh);
     const retryTimer = window.setInterval(refresh, 30000);
     window.addEventListener("novelnest-progress-synced", synced);
-    return () => { clearInterval(retryTimer); window.removeEventListener("online", refresh); window.removeEventListener("focus", refresh); window.removeEventListener("novelnest-progress-synced", synced); };
+    return () => { clearInterval(retryTimer); window.removeEventListener("online", refresh); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); window.removeEventListener("novelnest-progress-synced", synced); };
   }, [loaded, refreshCloud]);
   useEffect(() => {
     if (!loaded) return;
     const sync = () => { if (!document.hidden) void syncReadingProgress().catch(() => {}); };
     sync(); const timer = window.setInterval(sync, 5000);
-    window.addEventListener("online", sync); window.addEventListener("focus", sync);
-    return () => { clearInterval(timer); window.removeEventListener("online", sync); window.removeEventListener("focus", sync); };
+    window.addEventListener("online", sync); window.addEventListener("focus", sync); document.addEventListener("visibilitychange", sync);
+    return () => { clearInterval(timer); window.removeEventListener("online", sync); window.removeEventListener("focus", sync); document.removeEventListener("visibilitychange", sync); };
   }, [loaded]);
   const toast = useCallback((value: string) => setMessage(value), []);
   useEffect(() => { if (!message) return; const timer = setTimeout(() => setMessage(""), 5500); return () => clearTimeout(timer); }, [message]);

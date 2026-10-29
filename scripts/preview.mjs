@@ -29,7 +29,7 @@ const server = createServer(async (req, res) => {
     const request = new Request(`http://${req.headers.host || "localhost:3000"}${req.url}`, { method:req.method, headers:req.headers, ...(!["GET", "HEAD"].includes(req.method) ? { body:Buffer.concat(chunks) } : {}) });
     const pathname = new URL(request.url).pathname;
     const response = pathname === "/api/progress" ? await handleProgress(request, cloudEnv) : pathname === "/api/books" ? await handleBooks(request, cloudEnv) : pathname === "/api/chat" ? await handleChat(request, cloudEnv) : await worker.fetch(request, { ASSETS:assets, GEMINI_API_KEY:process.env.GEMINI_API_KEY, GEMINI_MODEL:process.env.GEMINI_MODEL, GROQ_API_KEY:process.env.GROQ_API_KEY, GROQ_MODEL:process.env.GROQ_MODEL, OPENROUTER_API_KEY:process.env.OPENROUTER_API_KEY, OPENROUTER_MODEL:process.env.OPENROUTER_MODEL, MISTRAL_API_KEY:process.env.MISTRAL_API_KEY, MISTRAL_MODEL:process.env.MISTRAL_MODEL, MISTRAL_ENABLED:process.env.MISTRAL_ENABLED, CLOUDFLARE_ACCOUNT_ID:process.env.CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN:process.env.CLOUDFLARE_API_TOKEN, CLOUDFLARE_MODEL:process.env.CLOUDFLARE_MODEL, CLOUDFLARE_ENABLED:process.env.CLOUDFLARE_ENABLED });
-    res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));
+    res.writeHead(response.status, Object.fromEntries(response.headers)); if (response.body) { const reader = response.body.getReader(); res.on("close", () => { void reader.cancel().catch(() => {}); }); while (true) { const { value, done } = await reader.read(); if (done) break; res.write(Buffer.from(value)); } } res.end();
   } catch { res.writeHead(500); res.end("Preview request failed."); }
 });
 const port = Number(process.env.PORT || 3000);

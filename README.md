@@ -44,7 +44,7 @@ Tap a native PDF word for its offline meaning, or hold to select/copy text and r
 
 ## Book chat
 
-A small top-right chat button opens an overlay sidebar. Type questions or use prompts for a summary, key characters/people, themes, arguments or difficult passages. Follow-up questions include recent conversation history. Answers are grounded in the selected book's readable text and request PDF page citations; clicking a citation scrolls to that page.
+A small top-right chat button opens an overlay sidebar. Type questions or use prompts for a summary, key characters/people, themes, arguments or difficult passages. Follow-up questions include recent conversation history. Answers are grounded in the selected book's readable text and request PDF page citations; clicking a citation scrolls to that page. Replies render safe Markdown headings, bold text, lists, quotes and code, with compact clickable page citations including ranges. New replies open at their beginning; saved replies get the same formatting offline.
 
 An optional spoiler switch restricts the supplied text to the current page and earlier. Ordinary books use all available text up to a 1.5-million-character context budget. Larger books use relevant and distributed excerpts, including the ending; the response identifies this as selected-passage coverage. Unreadable scanned pages are counted as missing text rather than silently invented. Recognize their text first if needed.
 

@@ -590,32 +590,55 @@ html:has(.reader-layout) { scroll-padding-top:0; }
 .book-chat-toggle { top:76px; }
 .word-ai-buttons { grid-template-columns:1fr; }
 .reader-focus>.book-chat-toggle { top:64px; }
-.book-chat-panel { position:fixed; inset:12px 12px 12px auto; z-index:60; display:flex; flex-direction:column; width:min(410px,calc(100vw - 24px)); background:var(--surface); border:1px solid var(--border); border-radius:20px; box-shadow:-8px 8px 50px #00000026; color:var(--text); overflow:hidden; }
-.book-chat-heading { display:flex; align-items:center; justify-content:space-between; padding:22px 20px 14px; }
+.book-chat-panel { position:fixed; inset:12px 12px 12px auto; z-index:60; display:flex; flex-direction:column; width:min(460px,calc(100vw - 24px)); background:var(--surface); border:1px solid var(--border); border-radius:20px; box-shadow:-8px 8px 50px #00000026; color:var(--text); overflow:hidden; font-family:Arial,Helvetica,sans-serif; }
+.book-chat-heading { display:flex; align-items:center; justify-content:space-between; padding:14px 20px 4px; }
 .book-chat-heading .eyebrow { font-size:8px; letter-spacing:1.6px; }
-.book-chat-heading h2 { font:29px Georgia,serif; margin-top:7px; }
-.book-chat-book { display:flex; align-items:center; gap:8px; padding:0 20px 16px; color:var(--accent); font-size:12px; }
+.book-chat-heading h2 { font:24px Georgia,serif; margin:0; }
+.book-chat-book { display:flex; align-items:center; gap:8px; padding:0 20px 14px; color:var(--muted); font-size:12px; }
 .book-chat-book>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .book-chat-book>svg { flex-shrink:0; }
 .book-chat-spoilers { display:flex; align-items:center; gap:8px; padding:12px 20px; border-block:1px solid var(--border); font-size:11px; background:var(--surface-soft); }
 .book-chat-spoilers>input { accent-color:var(--accent); width:15px; height:15px; flex:0 0 15px; padding:0; margin:0; }
-.book-chat-messages { overflow-y:auto; flex:1; min-height:0; padding:20px 16px; overscroll-behavior:contain; }
+.book-chat-messages { overflow-y:auto; flex:1; min-height:0; padding:20px 24px; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--border) transparent; scrollbar-gutter:stable; }
 .book-chat-welcome { text-align:center; padding:28px 4px; color:var(--muted); }
 .book-chat-welcome>svg { color:var(--accent); margin:auto auto 16px; }
 .book-chat-welcome h3 { color:var(--text); font:24px Georgia,serif; }
 .book-chat-welcome p { font-size:12px; line-height:1.8; margin:13px 0 25px; }
 .book-chat-suggestions { display:flex; flex-direction:column; gap:9px; }
 .book-chat-suggestions>button { padding:12px 14px; border:1px solid var(--border); border-radius:12px; font-size:11px; text-align:left; background:var(--surface-soft); color:var(--accent); }
-.book-chat-message { margin-bottom:18px; padding:14px; border-radius:14px; background:var(--surface-soft); }
-.book-chat-message.user { margin-left:25px; background:var(--accent-soft); }
-.chat-speaker { display:block; color:var(--muted); font-size:8px; letter-spacing:1.4px; margin-bottom:9px; }
-.book-chat-message>div { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.8; }
-.chat-page-link { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+.book-chat-message { margin-bottom:28px; padding:0; }
+.book-chat-message:last-of-type { margin-bottom:0; }
+.book-chat-message.user { margin-left:40px; padding:13px 16px; border-radius:16px 16px 4px 16px; background:var(--accent-soft); }
+.chat-speaker { display:block; color:var(--muted); font-size:9px; font-weight:600; letter-spacing:1px; margin-bottom:10px; }
+.book-chat-message>div { overflow-wrap:anywhere; font-size:14px; line-height:1.8; }
+.book-chat-message.user>div { white-space:pre-wrap; }
+.chat-answer { white-space:normal; }
+.chat-answer p { margin:0 0 16px; }
+.chat-answer :is(h1,h2,h3,h4,h5,h6) { font:600 16px/1.45 Arial,Helvetica,sans-serif; letter-spacing:-.15px; margin:24px 0 10px; color:var(--text); }
+.chat-answer>:first-child { margin-top:0; }
+.chat-answer>:last-child { margin-bottom:0; }
+.chat-answer strong { font-weight:700; }
+.chat-answer em { font-style:italic; }
+.chat-answer ul,.chat-answer ol { padding-left:22px; margin:12px 0 18px; }
+.chat-answer ul { list-style:disc; }
+.chat-answer ol { list-style:decimal; }
+.chat-answer li { padding-left:3px; margin:9px 0; }
+.chat-answer li::marker { color:var(--muted); }
+.chat-answer li>p { margin-bottom:8px; }
+.chat-answer li :is(ul,ol) { margin-block:8px; }
+.chat-answer blockquote { border-left:3px solid var(--border); padding-left:14px; margin:18px 0; color:var(--muted); }
+.chat-answer code { padding:2px 5px; border-radius:4px; background:var(--surface-soft); font:12px/1.7 Consolas,monospace; }
+.chat-answer pre { max-width:100%; overflow:auto; padding:12px; margin:16px 0; border-radius:8px; background:var(--surface-soft); }
+.chat-answer pre code { padding:0; white-space:pre-wrap; }
+.chat-answer hr { margin:22px 0; border-top:1px solid var(--border); }
+.chat-page-link { display:inline-flex; vertical-align:baseline; padding:1px 6px; margin:0 2px; border:1px solid var(--border); border-radius:6px; background:var(--surface-soft); color:var(--accent); font-size:11px; line-height:1.6; font-variant-numeric:tabular-nums; }
+.chat-page-link:hover { border-color:var(--accent); }
+.chat-page-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .book-chat-thinking { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--muted); }
 .book-chat-bottom { padding:12px 14px 10px; border-top:1px solid var(--border); }
 .book-chat-bottom>.small { margin-bottom:8px; line-height:1.6; font-size:10px; }
 .book-chat-form { display:flex; align-items:flex-end; padding:8px; gap:6px; background:var(--background); border:1px solid var(--border); border-radius:15px; }
-.book-chat-form>textarea { flex:1; min-width:0; resize:none; padding:7px 5px; background:transparent; border:0; font:12px/1.6 Arial,sans-serif; max-height:120px; }
+.book-chat-form>textarea { flex:1; min-width:0; resize:none; padding:7px 5px; background:transparent; border:0; font:14px/1.6 Arial,sans-serif; max-height:120px; }
 .book-chat-form>button { display:flex; align-items:center; justify-content:center; width:36px; height:36px; flex-shrink:0; border-radius:12px; background:var(--accent); color:var(--surface); }
 .book-chat-footnote { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size:9px; padding-top:9px; line-height:1.5; }
 .book-chat-footnote>button { padding:4px; }

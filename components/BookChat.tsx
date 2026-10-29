@@ -1,18 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowUp, BookOpen, LoaderCircle, MessageCircle, Square, Trash2, X } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { get, getPage, put } from "@/lib/storage";
 import { prepareBookChat, syncRecognizedPage } from "@/lib/cloud-books";
 import type { Novel } from "@/lib/types";
+const ChatAnswer = dynamic(() => import("./ChatAnswer").then(module => module.ChatAnswer), { loading: () => <p className="small muted">Formatting answer…</p> });
 
 interface Message { role: "user" | "assistant"; content: string }
-function Answer({ text, pageCount, onPage }: { text: string; pageCount: number; onPage: (number: number) => void }) {
-  return text.split(/(\[p\.\s*\d+\])/g).map((part, index) => {
-    const match = part.match(/^\[p\.\s*(\d+)\]$/), number = Number(match?.[1]);
-    return match && number >= 1 && number <= pageCount ? <button key={index} className="chat-page-link" onClick={() => onPage(number)} aria-label={`Read page ${number}`}>{part}</button> : part;
-  });
-}
 export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: number) => void }) {
   const { preferences, online, toast, setNovel } = useApp();
   const [open, setOpen] = useState(false), [messages, setMessages] = useState<Message[]>([]), [input, setInput] = useState("");
@@ -27,7 +23,13 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
     return () => { live = false; request.current?.abort(); };
   }, [cacheKey]);
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
-  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [messages, busy, open]);
+  useEffect(() => {
+    const container = scroll.current; if (!container || !open) return;
+    const last = container.querySelector<HTMLElement>(".book-chat-message:last-of-type");
+    if (!busy && messages.at(-1)?.role === "assistant" && last) {
+      container.scrollTop += last.getBoundingClientRect().top - container.getBoundingClientRect().top - 20;
+    } else container.scrollTop = container.scrollHeight;
+  }, [messages, busy, open]);
   useEffect(() => {
     if (!open) return;
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); setOpen(false); toggle.current?.focus(); } };
@@ -60,12 +62,12 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
   return <>
     <button ref={toggle} className="book-chat-toggle" aria-label={open ? "Close book chat" : "Open book chat"} aria-expanded={open} aria-controls="book-chat-panel" onClick={() => setOpen(value => !value)}>Ask</button>
     {open && <aside ref={panel} id="book-chat-panel" className="book-chat-panel" aria-label="Book companion" data-reader-chat>
-      <div className="book-chat-heading"><div><span className="eyebrow">YOUR BOOK COMPANION</span><h2>A little clarity.</h2></div><button className="icon-button" aria-label="Close book chat panel" onClick={() => { setOpen(false); toggle.current?.focus(); }}><X size={21} /></button></div>
+      <div className="book-chat-heading"><h2>Book chat</h2><button className="icon-button" aria-label="Close book chat panel" onClick={() => { setOpen(false); toggle.current?.focus(); }}><X size={21} /></button></div>
       <div className="book-chat-book"><BookOpen size={17} /><span>{novel.title}</span></div>
       <label className="book-chat-spoilers"><input type="checkbox" checked={spoilerSafe} onChange={e => setSpoilerSafe(e.target.checked)} />Avoid spoilers after page {novel.currentPage}</label>
       <div ref={scroll} className="book-chat-messages" role="log" aria-label="Book conversation" aria-live="polite" aria-relevant="additions text">
         {!messages.length && <div className="book-chat-welcome"><MessageCircle size={30} strokeWidth={1.3} /><h3>What’s on your mind?</h3><p>Explore the story, meet the characters, or make sense of a difficult idea.</p><div className="book-chat-suggestions">{["Give me a summary of this book.", "Who are the main characters or key people?", "What are the main themes and ideas?"].map(question => <button key={question} disabled={!available || busy || !ready} onClick={() => void ask(question)}>{question}</button>)}</div></div>}
-        {messages.map((message, index) => <article className={`book-chat-message ${message.role}`} key={index}><span className="chat-speaker">{message.role === "user" ? "YOU" : "BOOK COMPANION"}</span><div>{message.role === "assistant" ? <Answer text={message.content} pageCount={novel.pageCount} onPage={onPage} /> : message.content}</div></article>)}
+        {messages.map((message, index) => <article className={`book-chat-message ${message.role}`} key={index}><span className="chat-speaker">{message.role === "user" ? "YOU" : "BOOK COMPANION"}</span>{message.role === "assistant" ? <ChatAnswer text={message.content} pageCount={novel.pageCount} onPage={onPage} /> : <div>{message.content}</div>}</article>)}
         {busy && <p className="book-chat-thinking" role="status"><LoaderCircle className="spin" size={16} />{status}</p>}
       </div>
       {error && <p className="book-chat-error" role="alert">{error}</p>}

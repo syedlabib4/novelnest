@@ -3,7 +3,7 @@ import Link from "./Link";
 import { Settings } from "lucide-react";
 import { useApp } from "./AppProvider";
 
-export function Brand() { return <Link href="/" className="brand" aria-label="NovelNest home"><span className="brand-icon"><img src="/icon.svg?v=2" width={30} height={30} alt="" /></span><span>NovelNest<span className="brand-dot">.</span></span></Link>; }
+export function Brand() { return <Link href="/" className="brand" aria-label="NovelNest home"><span className="brand-icon"><img src="/icon.svg?v=3" width={30} height={30} alt="" /></span><span>NovelNest<span className="brand-dot">.</span></span></Link>; }
 export function Shell({ children }: { children: React.ReactNode }) {
   const { showSettings } = useApp();
   return <div className="app-shell library-shell"><div className="main-column">

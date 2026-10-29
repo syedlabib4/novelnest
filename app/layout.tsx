@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Your quiet corner for reading. Open a PDF, tap a word, and keep the story going. Private, offline, and just for you.",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "NovelNest" },
-  icons: { icon: "/icon.svg?v=2", apple: "/icons/icon-192.png?v=2" },
+  icons: { icon: "/icon.svg?v=3", apple: "/icons/icon-192.png?v=3" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f6f5f0" };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

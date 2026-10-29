@@ -798,3 +798,5 @@ html:fullscreen .reader-layout .pdf-page-scroll::-webkit-scrollbar { display:non
   .home-continue-details h3 { font-size:21px; }
 }
 @media(max-width:640px) { .book-chat-toggle { right:10px; bottom:calc(70px + env(safe-area-inset-bottom)); } }
+
+.library-header .brand { color:#d9b976; }

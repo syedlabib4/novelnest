@@ -22,13 +22,13 @@ const chunk = (name, data) => { const type = Buffer.from(name), size = Buffer.al
 function icon(size) {
   const pixels = Buffer.alloc((size * 4 + 1) * size);
   const lineDistance = (x, y, x1, y1, x2, y2) => { const dx = x2-x1, dy = y2-y1; const t = Math.max(0, Math.min(1, ((x-x1)*dx+(y-y1)*dy)/(dx*dx+dy*dy))); return Math.hypot(x-x1-t*dx, y-y1-t*dy); };
-  const lines = [[17/64,44/64,17/64,18/64],[17/64,18/64,32/64,28/64],[32/64,28/64,47/64,18/64],[47/64,18/64,47/64,44/64],[47/64,44/64,32/64,54/64],[32/64,54/64,17/64,44/64],[32/64,28/64,32/64,54/64]];
-  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
-    const px=(x+.5)/size, py=(y+.5)/size;
-    const distance = Math.min(...lines.map(l=>lineDistance(px,py,...l)));
-    const coverage = Math.max(0,Math.min(1,(.027-distance)*size+.5));
-    const color = [20,33,25].map((v,i)=>Math.round(v+([216,234,203][i]-v)*coverage));
-    const at=y*(size*4+1)+1+x*4; pixels[at]=color[0]; pixels[at+1]=color[1]; pixels[at+2]=color[2]; pixels[at+3]=255;
+  const polygons = [ [[9,12],[18,14],[26,20],[32,26],[20,19],[9,17]], [[55,12],[46,14],[38,20],[32,26],[44,19],[55,17]], [[6,19],[18,20],[26,25],[32,30],[20,25],[6,24]], [[58,19],[46,20],[38,25],[32,30],[44,25],[58,24]], [[6,27],[15,28],[25,32],[25,55],[6,49]], [[58,27],[49,28],[39,32],[39,55],[58,49]], [[26,33],[32,36],[38,33],[38,55],[36,54],[36,43],[35,40],[32,39],[29,40],[28,43],[28,54],[26,55]] ];
+  const inside = (x,y,polygon) => { let hit=false; for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const [ax,ay]=polygon[i],[bx,by]=polygon[j];if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)hit=!hit;}return hit; };
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    let covered=0;
+    for(const dx of [.25,.75])for(const dy of [.25,.75])if(polygons.some(p=>inside((x+dx)*64/size,(y+dy)*64/size,p)))covered++;
+    const color=[16,16,20].map((v,i)=>Math.round(v+([217,185,118][i]-v)*covered/4));
+    const at=y*(size*4+1)+1+x*4;pixels[at]=color[0];pixels[at+1]=color[1];pixels[at+2]=color[2];pixels[at+3]=255;
   }
   const header=Buffer.alloc(13);header.writeUInt32BE(size);header.writeUInt32BE(size,4);header[8]=8;header[9]=6;
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",header),chunk("IDAT",deflateSync(pixels)),chunk("IEND",Buffer.alloc(0))]);

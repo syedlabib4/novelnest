@@ -16,9 +16,11 @@ import { beginWordLookup } from "@/lib/reader-interaction";
 import { useReadingClock } from "./useReadingClock";
 import { ReadingAtmosphere } from "./ReadingAtmosphere";
 import type { PassageSelection } from "@/lib/reader-selection";
+import { useReaderControls } from "./useReaderControls";
 
 export function Reader() {
   const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
+  const controlsHidden = useReaderControls(novel?.id);
   useReadingClock(Boolean(loaded && novel));
   const [anchor, setAnchor] = useState<WordAnchor | null>(null), [navigation, setNavigation] = useState(false), [jump, setJump] = useState("1"), [search, setSearch] = useState("");
   const [selectedPassage, setSelectedPassage] = useState<PassageSelection | null>(null);
@@ -93,7 +95,7 @@ export function Reader() {
   }, [setNovel, toast, closeDefinition, preferences.pageTransitions]);
   if (!loaded) return <div className="reader-loading"><LoaderCircle className="spin" /><p>Finding your place in the story…</p></div>;
   if (!novel) return <div className="reader-empty"><Brand /><BookOpen size={54} strokeWidth={1} /><h1>A story is waiting for you.</h1><p>Upload a book to start reading.</p><button className="button primary" onClick={choosePdf}>Choose a PDF<ArrowRight size={17} /></button></div>;
-  return <div className={"reader-layout " + (preferences.pageTransitions ? "page-transitions" : "")}>
+  return <div className={"reader-layout " + (preferences.pageTransitions ? "page-transitions " : "") + (controlsHidden ? "reader-controls-hidden" : "")} data-pdf-color={preferences.pdfPageColor}>
     <ReadingAtmosphere mode={preferences.readingAmbience} theme={preferences.theme} />
     <header className="reader-header"><div className="reader-header-actions"><button className="icon-button" aria-label="Reading settings" onClick={showSettings}><Settings2 size={20} /></button></div></header>
     <main className="reading-paper" aria-label={novel.title}>

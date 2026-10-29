@@ -27,9 +27,11 @@ test("controls fade, wake for input, stay usable in dialogs and chat; PDF colour
   const width = (await page.locator(".pdf-page-stage").boundingBox())!.width;
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Make yourself comfortable", exact: true });
+  await expect(dialog.getByText("Reading theme", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("group", { name: "PDF page colour" }).getByRole("button")).toHaveCount(3);
   await page.mouse.move(30, 300); await page.waitForTimeout(3300);
   await expect(layout).not.toHaveClass(/reader-controls-hidden/);
-  await dialog.getByLabel("PDF page colour", { exact: true }).selectOption("ivory");
+  await dialog.getByRole("button", { name: "Warm ivory", exact: true }).click();
   await expect(layout).toHaveAttribute("data-pdf-color", "ivory");
   await expect(page.locator(".pdf-canvas")).toHaveCSS("filter", "brightness(0.92) sepia(0.25) saturate(0.85)");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
@@ -39,8 +41,8 @@ test("controls fade, wake for input, stay usable in dialogs and chat; PDF colour
   expect((await page.locator(".pdf-page-stage").boundingBox())!.width).toBe(width);
   await page.keyboard.press("Tab"); await expect(layout).not.toHaveClass(/reader-controls-hidden/);
   await page.mouse.move(40, 310); await settings.click();
-  await dialog.getByLabel("PDF page colour", { exact: true }).selectOption("grey");
-  await expect(page.locator(".pdf-canvas")).toHaveCSS("filter", "invert(0.9) hue-rotate(180deg)");
+  await dialog.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator(".pdf-canvas")).toHaveCSS("filter", "invert(1) hue-rotate(180deg)");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await page.reload(); await expect(page.locator('.pdf-page-stage[data-rendered="true"]')).toBeVisible();
   await expect(layout).toHaveAttribute("data-pdf-color", "grey");
@@ -51,7 +53,7 @@ test("controls fade, wake for input, stay usable in dialogs and chat; PDF colour
   await expect(page.getByRole("complementary", { name: "Book companion" })).toBeVisible();
   await expect(layout).not.toHaveClass(/reader-controls-hidden/);
   await page.getByRole("button", { name: "Close book chat panel", exact: true }).click();
-  await settings.click(); await dialog.getByLabel("PDF page colour", { exact: true }).selectOption("original");
+  await settings.click(); await dialog.getByRole("button", { name: "Original white", exact: true }).click();
   await expect(page.locator(".pdf-canvas")).toHaveCSS("filter", "none");
 });
 

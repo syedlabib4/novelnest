@@ -10,9 +10,6 @@ test("themes preserve PDF taps offline without atmosphere, and default transitio
   await expect(page.locator(".reader-atmosphere")).toHaveCount(0);
   await page.getByRole("button", { name: "Reading settings" }).click();
   const settings = page.getByRole("dialog", { name: "Make yourself comfortable" });
-  await settings.getByRole("button", { name: "Baby pink", exact: true }).click(); await expect(page.locator(".reader-atmosphere")).toHaveCount(0);
-  await settings.getByRole("button", { name: "Nightfall", exact: true }).click(); await expect(page.locator(".reader-atmosphere")).toHaveCount(0);
-  await settings.getByRole("button", { name: "Baby pink", exact: true }).click();
   await page.keyboard.press("Escape");
   const span = page.locator(".pdf-text-layer[data-reader-active] span").filter({ hasText: "universally" }).first();
   await span.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));

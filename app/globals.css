@@ -597,14 +597,20 @@ html:has(.reader-layout) { scroll-padding-top:0; }
 .reader-footer .reader-footer-inner { display:block; width:auto; }
 .reader-footer .page-center-controls { gap:5px; }
 .book-chat-toggle { top:76px; }
-.reader-layout>:is(.reader-header,.reader-footer,.book-chat-toggle) { transition:opacity 220ms ease; }
-.reader-controls-hidden>:is(.reader-header,.reader-footer,.book-chat-toggle):not(:focus-visible):not(:has(:focus-visible)) { opacity:0; pointer-events:none; }
-.reader-controls-hidden>:is(.reader-header,.reader-footer,.book-chat-toggle):not(:focus-visible):not(:has(:focus-visible)) * { pointer-events:none; }
+.book-search-toggle { position:fixed; top:132px; right:16px; z-index:42; width:44px; height:44px; border:1px solid var(--border); border-radius:50%; background:var(--surface); color:var(--accent); }
+.book-search-results { display:grid; gap:10px; max-height:50dvh; overflow:auto; }
+.book-search-results>button { display:grid; gap:7px; text-align:left; padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--surface-soft); color:var(--text); }
+.book-search-results span { font-size:13px; line-height:1.7; }
+.book-search-results mark { background:#f6dd86; color:#252012; border-radius:2px; }
+@media(max-width:900px) { .book-search-toggle { right:12px; } }
+.reader-layout>:is(.reader-header,.reader-footer,.book-chat-toggle,.book-search-toggle) { transition:opacity 220ms ease; }
+.reader-controls-hidden>:is(.reader-header,.reader-footer,.book-chat-toggle,.book-search-toggle):not(:focus-visible):not(:has(:focus-visible)) { opacity:0; pointer-events:none; }
+.reader-controls-hidden>:is(.reader-header,.reader-footer,.book-chat-toggle,.book-search-toggle):not(:focus-visible):not(:has(:focus-visible)) * { pointer-events:none; }
 .reader-layout[data-pdf-color="ivory"] .pdf-canvas { filter:brightness(.92) sepia(.25) saturate(.85); }
 .reader-layout[data-pdf-color="grey"] .pdf-canvas { filter:invert(.9) hue-rotate(180deg); }
 .reader-layout[data-pdf-color="ivory"] :is(.vertical-book-page,.pdf-page-stage) { background:#f7efdf; }
 .reader-layout[data-pdf-color="grey"] :is(.vertical-book-page,.pdf-page-stage) { background:#1a1a1a; }
-@media(prefers-reduced-motion:reduce) { .reader-layout>:is(.reader-header,.reader-footer,.book-chat-toggle) { transition:none; } }
+@media(prefers-reduced-motion:reduce) { .reader-layout>:is(.reader-header,.reader-footer,.book-chat-toggle,.book-search-toggle) { transition:none; } }
 .word-ai-buttons { grid-template-columns:1fr; }
 .reader-focus>.book-chat-toggle { top:64px; }
 .book-chat-panel { position:fixed; inset:12px 12px 12px auto; z-index:60; display:flex; flex-direction:column; width:min(460px,calc(100vw - 24px)); background:var(--surface); border:1px solid var(--border); border-radius:20px; box-shadow:-8px 8px 50px #00000026; color:var(--text); overflow:hidden; font-family:Arial,Helvetica,sans-serif; }

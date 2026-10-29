@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 
-const controls = ".reader-header, .reader-footer, .book-chat-toggle";
+const controls = ".reader-header, .reader-footer, .book-chat-toggle, .book-search-toggle";
 
 export function useReaderControls(bookId?: string) {
   const [hidden, setHidden] = useState(false);

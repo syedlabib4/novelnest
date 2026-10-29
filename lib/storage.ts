@@ -110,6 +110,13 @@ export async function getNovel(): Promise<Novel | undefined> {
   return id ? get<Novel>("books", id) : undefined;
 }
 export const getPage = (bookId: string, page: number) => get<ReadingPage>("bookPages", [bookId, page]);
+export async function getBookTextPages(bookId: string): Promise<ReadingPage[]> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction("bookPages").objectStore("bookPages").getAll(IDBKeyRange.bound([bookId, 1], [bookId, Number.MAX_SAFE_INTEGER]));
+    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+  });
+}
 export async function saveOcrPage(bookId: string, page: ReadingPage): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {

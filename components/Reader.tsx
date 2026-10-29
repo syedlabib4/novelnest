@@ -17,6 +17,7 @@ import { useReadingClock } from "./useReadingClock";
 import { ReadingAtmosphere } from "./ReadingAtmosphere";
 import type { PassageSelection } from "@/lib/reader-selection";
 import { useReaderControls } from "./useReaderControls";
+import { BookSearch } from "./BookSearch";
 
 export function Reader() {
   const { novel, setNovel, loaded, choosePdf, preferences, showSettings, toast } = useApp();
@@ -105,6 +106,7 @@ export function Reader() {
       <button className="page-location" aria-label="Go to page" onClick={() => { setJump(String(novel.currentPage)); setNavigation(true); }}><span>{novel.currentPage} <i>/ {novel.pageCount}</i></span></button>
     </div></div></footer>
     <BookChat key={novel.id} novel={novel} onPage={go} />
+    <BookSearch key={`search:${novel.id}`} bookId={novel.id} onPage={go} />
     <SelectionActions onSelect={closeDefinition} onExplain={text => { closeDefinition(); setSelectedPassage(text); }} />
     {anchor && <WordDefinitionPopup key={anchor.token} anchor={anchor} onClose={closeDefinition} />}
     {selectedPassage && <PassageExplanation selection={selectedPassage} onClose={() => setSelectedPassage(null)} />}

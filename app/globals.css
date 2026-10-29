@@ -802,3 +802,11 @@ html:fullscreen .reader-layout .pdf-page-scroll::-webkit-scrollbar { display:non
 .library-header .brand { color:#d9b976; }
 
 .library-shell .home-progress-row .progress-track>div { background:#c8ab71; }
+
+/* Midnight Gold home palette. */
+[data-theme="black"] .library-shell { --text:#f3eddf; --muted:#b3ab9d; --faint:#9d9588; color:var(--text); }
+[data-theme="black"] .library-shell .button.primary { background:#d9b976; color:#202024; }
+[data-theme="black"] .library-shell .button.primary:hover:not(:disabled) { background:#e5c98f; }
+[data-theme="black"] .library-shell .library-settings { color:#d9b976; }
+[data-theme="black"] .library-shell .button.secondary { color:#b3ab9d; }
+[data-theme="black"] .library-shell .shelf-remove { color:#b3ab9d; }

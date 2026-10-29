@@ -51,8 +51,16 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
       setStatus("Thinking about your question…");
       const response = await fetch("/api/chat", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify({ bookId: novel.id, currentPage: novel.currentPage, messages: next.slice(-8).map(message => ({ ...message, content: message.content.slice(0, 4000) })), ...(spoilerSafe ? { throughPage: novel.currentPage } : {}) }), signal: controller.signal });
       let data;
+      let revealed = "";
+      const reveal = async (text: string) => {
+        for (const word of text.match(/\S+\s*|\s+/g) || []) {
+          controller.signal.throwIfAborted();
+          revealed += word; setStreamingAnswer(revealed); setStatus("Writing your answer…");
+          await new Promise(resolve => setTimeout(resolve, 18));
+        }
+      };
       if (response.headers.get("content-type")?.includes("application/x-ndjson") && response.body) {
-        const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = "", partial = "", lastPaint = 0;
+        const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = "", partial = "";
         try {
           while (true) {
             const chunk = await reader.read(); buffer += decoder.decode(chunk.value, { stream: !chunk.done });
@@ -62,7 +70,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
               const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line.trim()) continue;
               const event = JSON.parse(line);
               if (event.type === "error") throw new Error(event.error || "The reply was interrupted. Please retry.");
-              if (event.type === "delta" && typeof event.text === "string") { partial += event.text; if (partial.length > 20000) throw new Error("The reply was too long. Try a more focused question."); if (Date.now() - lastPaint > 80) { setStreamingAnswer(partial); setStatus("Writing your answer…"); lastPaint = Date.now(); } }
+              if (event.type === "delta" && typeof event.text === "string") { partial += event.text; if (partial.length > 20000) throw new Error("The reply was too long. Try a more focused question."); await reveal(event.text); }
               if (event.type === "done") data = event;
             }
             if (chunk.done) break;
@@ -71,6 +79,7 @@ export function BookChat({ novel, onPage }: { novel: Novel; onPage: (number: num
         if (!data) throw new Error("The reply was interrupted. Please retry.");
       } else data = await response.json().catch(() => null);
       if (!response.ok || typeof data?.answer !== "string") throw new Error(data?.error || "The book companion could not answer. Please retry.");
+      if (!revealed) await reveal(data.answer);
       if (controller.signal.aborted) return;
       save([...next, { role: "assistant", content: data.answer }]);
       setCoverage(`${["Groq", "OpenRouter", "Mistral", "Cloudflare"].includes(data.provider) ? data.provider + " · " : ""}${data.coverage === "selected passages" ? "Selected passages" : "Book text"} · ${data.readablePages}/${data.totalPages} pages with readable text`);

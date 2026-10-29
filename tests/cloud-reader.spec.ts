@@ -82,17 +82,16 @@ test("book chat overlays the unchanged reader, sends follow-ups and spoiler boun
   expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390);
 });
 
-test("cloud upload limits preserve the existing offline library", async ({ page }) => {
-  let full = false;
-  await page.route("**/api/books**", route => route.fulfill(full && route.request().method() === "POST" ? { status: 409, json: { error: "Not enough cloud storage. Your library has a 100 MB PDF limit. Delete some books to free up space, then try again." } } : { status: 503, json: { configured: false } }));
+test("cloud upload limits preserve the locally opened book", async ({ page }) => {
+  const full = true;
+  await page.route("**/api/books**", route => route.fulfill(full && route.request().method() === "POST" ? { status: 409, json: { error: "Not enough cloud storage. Your library has a 100 MB PDF limit. Delete some books to free up space, then try again." } } : full ? { json: { configured: true, books: [] } } : { status: 503, json: { configured: false } }));
   await page.goto("/"); await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   await expect(page.locator('[data-book-page="1"] .pdf-page-stage')).toHaveAttribute("data-rendered", "true");
-  await page.goBack(); full = true;
-  await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   await expect(page.getByRole("dialog")).toContainText("Delete some books to free up space");
   await expect(page.getByRole("dialog", { name: "Free up library space" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Go to library", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.goBack();
   await expect(page.locator(".shelf-book")).toHaveCount(1);
 });
 

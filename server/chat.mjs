@@ -70,7 +70,7 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       const google = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY });
       const options = {
         model: google(model), maxOutputTokens: 1800, maxRetries: 0, temperature: .2,
-        abortSignal: AbortSignal.any([providerSignal, AbortSignal.timeout(cloudflareEnabled(env) ? 10000 : mistralEnabled(env) ? 12000 : env.OPENROUTER_API_KEY ? 16000 : env.GROQ_API_KEY ? 28000 : 45000)]),
+        abortSignal: AbortSignal.any([providerSignal, AbortSignal.timeout(cloudflareEnabled(env) || mistralEnabled(env) || env.OPENROUTER_API_KEY || env.GROQ_API_KEY ? 4000 : 45000)]),
         instructions: instructions(context) + " Default to a direct answer of about 150-250 words or fewer unless the reader requests depth or a broad summary.", messages: messages(context, history),
       };
       if (dependencies.onChunk && !dependencies.generateText) {

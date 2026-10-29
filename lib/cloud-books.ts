@@ -63,7 +63,15 @@ export async function deleteCloudBook(id: string) {
   const response = await fetch(`/api/books?id=${encodeURIComponent(id)}`, { method: "DELETE" });
   if (response.status !== 404) await result(response);
 }
+const pendingUploads = new Map<string, Promise<void>>();
 export async function prepareBookChat(novel: Novel, signal: AbortSignal, onProgress: (label: string) => void) {
+  const pending = pendingUploads.get(novel.id);
+  if (pending) { await pending; signal.throwIfAborted(); return; }
+  const task = prepareCloudBook(novel, signal, onProgress);
+  pendingUploads.set(novel.id, task);
+  try { await task; } finally { if (pendingUploads.get(novel.id) === task) pendingUploads.delete(novel.id); }
+}
+async function prepareCloudBook(novel: Novel, signal: AbortSignal, onProgress: (label: string) => void) {
   if (novel.cloud) return;
   const pages: ReadingPage[] = [];
   for (let number = 1; number <= novel.pageCount; number++) { signal.throwIfAborted(); const page = await getPage(novel.id, number); if (!page) throw new Error("A book page is missing. Please import this PDF again."); pages.push(page); }

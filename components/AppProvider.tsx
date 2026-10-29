@@ -5,7 +5,7 @@ import { Dialog } from "./Dialog";
 import { activateBook, allBooks, clearData, deleteBook, get, getNovel, markCloudBook, put, saveNovel, savePosition, storageError } from "@/lib/storage";
 import { ensureDictionary, clearDictionaryMemory } from "@/lib/dictionary";
 import { defaultPreferences, type BookSummary, type DictionaryStatus, type Novel, type Preferences } from "@/lib/types";
-import { CloudRequestError, cloudBooks, deleteCloudBook, downloadCloudBook, uploadCloudBook, prepareBookChat } from "@/lib/cloud-books";
+import { CloudRequestError, cloudBooks, deleteCloudBook, downloadCloudBook, prepareBookChat } from "@/lib/cloud-books";
 import { syncReadingProgress } from "@/lib/cloud-progress";
 
 type InstallEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -54,7 +54,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (remote.some(book => book.id === summary.id)) { await markCloudBook(summary.id); continue; }
             const book = await get<Novel>("books", summary.id);
             if (book) {
-              await prepareBookChat({ ...book, cloud: false }, new AbortController().signal, value => setMessage(value));
+              await prepareBookChat({ ...book, cloud: false }, new AbortController().signal, () => {});
               remote.push({ ...summary, cloud: true, pendingCloudUpload: false });
             }
           }
@@ -64,7 +64,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setBooks([...updated.map(book => ({ ...book, cloud: remote.some(item => item.id === book.id) })), ...remote.filter(book => !localIds.has(book.id))]);
         if (!window.location.pathname.startsWith("/reader")) setNovel(await getNovel().catch(() => undefined) ?? null);
         setCloudError("");
-      } catch (error) { setCloudError(error instanceof Error ? error.message : "Couldn’t load cloud books. Check your connection and retry."); }
+      } catch (error) { if (error instanceof CloudRequestError && error.status === 409) setUploadError(error.message); setCloudError(error instanceof Error ? error.message : "Couldn’t load cloud books. Check your connection and retry."); }
       finally { setCloudLoading(false); refreshing.current = null; }
     })();
     return refreshing.current;
@@ -135,17 +135,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { parsePdf } = await import("@/lib/pdf");
       const result = await parsePdf(file, controller.signal, (progress, label) => setUpload(previous => previous && { ...previous, progress, label }));
       controller.signal.throwIfAborted();
-      setUpload(previous => previous && { ...previous, progress: 95, saving: false, label: "Saving your book to the cloud shelf…" });
-      let cloud = false;
-      try { cloud = await uploadCloudBook(result.novel, result.pages, controller.signal, (progress, label) => setUpload(previous => previous && { ...previous, progress, label })); }
-      catch (error) {
-        controller.signal.throwIfAborted();
-        // Explicit validation/capacity errors remain errors. Temporary outages
-        // and offline operation keep a readable local copy queued for upload.
-        if (error instanceof CloudRequestError && error.status < 500 && ![408, 429].includes(error.status)) throw error;
-      }
-      result.novel.cloud = cloud;
-      result.novel.pendingCloudUpload = !cloud;
+      result.novel.cloud = false;
+      result.novel.pendingCloudUpload = true;
       controller.signal.throwIfAborted();
       setUpload(previous => previous && { ...previous, progress: 99, saving: true, label: "Saving your offline copy…" });
       await saveNovel(result.novel, result.pages);

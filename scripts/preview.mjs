@@ -27,7 +27,7 @@ const server = createServer(async (req, res) => {
     for await (const chunk of req) { length += chunk.length; if (length > 1200000) { res.writeHead(413); res.end("Request too large"); return; } chunks.push(chunk); }
     const request = new Request(`http://${req.headers.host || "localhost:3000"}${req.url}`, { method:req.method, headers:req.headers, ...(!["GET", "HEAD"].includes(req.method) ? { body:Buffer.concat(chunks) } : {}) });
     const pathname = new URL(request.url).pathname;
-    const response = pathname === "/api/books" ? await handleBooks(request, cloudEnv) : pathname === "/api/chat" ? await handleChat(request, cloudEnv) : await worker.fetch(request, { ASSETS:assets, GEMINI_API_KEY:process.env.GEMINI_API_KEY, GEMINI_MODEL:process.env.GEMINI_MODEL });
+    const response = pathname === "/api/books" ? await handleBooks(request, cloudEnv) : pathname === "/api/chat" ? await handleChat(request, cloudEnv) : await worker.fetch(request, { ASSETS:assets, GEMINI_API_KEY:process.env.GEMINI_API_KEY, GEMINI_MODEL:process.env.GEMINI_MODEL, GROQ_API_KEY:process.env.GROQ_API_KEY, GROQ_MODEL:process.env.GROQ_MODEL, OPENROUTER_API_KEY:process.env.OPENROUTER_API_KEY, OPENROUTER_MODEL:process.env.OPENROUTER_MODEL });
     res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));
   } catch { res.writeHead(500); res.end("Preview request failed."); }
 });

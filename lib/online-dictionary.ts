@@ -53,11 +53,11 @@ export async function lookupOnline(value: string, signal: AbortSignal): Promise<
 
 export async function lookupGemini(value: string, signal: AbortSignal, purpose: "dictionary" | "simple" = "dictionary"): Promise<Meaning | null> {
   const word = normalizeWord(value);
-  const response = await fetch("/api/meaning", { method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(14000)]), credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word, ...(purpose === "simple" ? { purpose } : {}) }) });
-  if (!response.headers.get("content-type")?.includes("application/json")) throw new OnlineDictionaryError("Gemini is unavailable here. Your offline dictionary still works.");
+  const response = await fetch("/api/meaning", { method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ word, ...(purpose === "simple" ? { purpose } : {}) }) });
+  if (!response.headers.get("content-type")?.includes("application/json")) throw new OnlineDictionaryError("The AI assistant is unavailable here. Your offline dictionary still works.");
   const result = await response.json();
-  if (!response.ok) throw new OnlineDictionaryError(typeof result.error === "string" ? result.error : "Gemini couldn’t look up this word. Please try again later.");
+  if (!response.ok) throw new OnlineDictionaryError(typeof result.error === "string" ? result.error : "The AI assistant couldn’t look up this word. Please try again later.");
   if (result.found === false) return null;
-  if (result.word !== word || typeof result.definition !== "string" || !result.definition.trim() || typeof result.romanUrdu !== "string") throw new OnlineDictionaryError("Gemini returned an incomplete explanation. You can add your own meaning.");
-  return { word, definition: result.definition.slice(0, 2000), romanUrdu: result.romanUrdu.slice(0, 1000), source: "Gemini AI" };
+  if (result.word !== word || typeof result.definition !== "string" || !result.definition.trim() || typeof result.romanUrdu !== "string") throw new OnlineDictionaryError("The AI assistant returned an incomplete explanation. You can add your own meaning.");
+  return { word, definition: result.definition.slice(0, 2000), romanUrdu: result.romanUrdu.slice(0, 1000), source: result.source === "OpenRouter AI" ? "OpenRouter AI" : result.source === "Groq AI" ? "Groq AI" : "Gemini AI" };
 }

@@ -47,7 +47,7 @@ test("book chat overlays the unchanged reader, sends follow-ups and spoiler boun
   await page.route("**/api/books**", route => route.fulfill({ json: route.request().method() === "POST" ? { alreadyUploaded: true } : { configured: true, books: [] } }));
   await page.route("**/api/chat", route => {
     requests.push(route.request().postDataJSON());
-    return route.fulfill({ json: { answer: requests.length === 1 ? "The Bennets discuss their new neighbour. [p. 1] The story continues on [p. 3]." : "Mrs. Bennet hopes her daughters will marry well. [p. 1]", coverage: "whole book", readablePages: 3, totalPages: 3 } });
+    return route.fulfill({ json: { answer: requests.length === 1 ? "The Bennets discuss their new neighbour. [p. 1] The story continues on [p. 3]." : "Mrs. Bennet hopes her daughters will marry well. [p. 1]", provider: requests.length === 1 ? "Groq" : "OpenRouter", coverage: "whole book", readablePages: 3, totalPages: 3 } });
   });
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto("/");
@@ -67,6 +67,7 @@ test("book chat overlays the unchanged reader, sends follow-ups and spoiler boun
   await chat.getByRole("textbox", { name: "Ask about this book" }).fill("Tell me more about Mrs. Bennet.");
   await chat.getByRole("textbox", { name: "Ask about this book" }).press("Enter");
   await expect(chat.getByRole("log")).toContainText("hopes her daughters");
+  await expect(chat.locator(".book-chat-footnote")).toContainText("OpenRouter");
   expect(requests[1].messages).toHaveLength(3);
   await chat.getByRole("button", { name: "Read page 3" }).click();
   await expect(page.locator(".page-location>span")).toHaveText("3 / 3");

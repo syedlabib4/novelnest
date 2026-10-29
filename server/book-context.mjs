@@ -6,7 +6,7 @@ export function buildBookContext(pages, question, limit = 1_500_000) {
   if (full.length <= limit) return { text: full, coverage: "whole book", readablePages: readable.length };
   // Large books use distributed passages plus lexical retrieval, not a
   // misleading first-N-pages truncation. The UI and model disclose this mode.
-  const words = [...new Set(question.toLowerCase().match(/[\p{L}]{3,}/gu) ?? [])].filter(word => !["the", "and", "this", "that", "book", "what", "with", "about", "give", "please", "summary", "characters"].includes(word));
+  const words = [...new Set(question.toLowerCase().match(/[\p{L}]{3,}/gu) ?? [])].filter(word => !["the", "and", "this", "that", "book", "what", "with", "about", "give", "please", "summary", "characters"].includes(word)).slice(0, 64);
   const scored = readable.map(page => {
     const text = page.paragraphs.join(" ").toLowerCase();
     return { page, score: words.reduce((score, word) => score + Math.min(20, text.split(word).length - 1), 0) };

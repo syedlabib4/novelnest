@@ -28,7 +28,7 @@ export function ExplanationPanel({ text, type, word = "", autoExplain = false }:
     setError(""); setNotice(""); setBusy(true);
     const controller = new AbortController(); request.current = controller;
     try {
-      const response = await fetch("/api/context", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: excerpt, type, word: type === "sentence" ? word : "", language: "en+ur-Latn" }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]), cache: "no-store", referrerPolicy: "no-referrer" });
+      const response = await fetch("/api/context", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: excerpt, type, word: type === "sentence" ? word : "", language: "en+ur-Latn" }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), cache: "no-store", referrerPolicy: "no-referrer" });
       const data = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
       if (response.status === 429) { setLimited(true); cooldown.current = setTimeout(() => setLimited(false), 60000); }
@@ -45,13 +45,13 @@ export function ExplanationPanel({ text, type, word = "", autoExplain = false }:
     {tooLong ? <p className="ai-help-status">This excerpt is longer than 4,000 characters. Select just two or three lines to explain.</p> : !excerpt ? <p className="ai-help-status">No readable text is available. Try recognizing this page’s text first.</p> : <>
       {!result && <button className="ai-help-button context-ask" disabled={busy || !checked || !available || limited} onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />}{busy ? "Explaining…" : type === "sentence" ? "Explain this sentence" : type === "paragraph" ? "Explain this paragraph" : "Summarize selection"}</button>}
       {busy && <p className="ai-help-status" role="status">Finding a little clarity… <button className="text-button" onClick={() => { request.current?.abort(); setBusy(false); }}>Cancel</button></p>}
-      {!result && !busy && <p className="ai-help-status">{!online ? "You’re offline. Previously saved explanations are available; connect for a new one." : !available ? "Enable online lookup and Gemini in Settings for new explanations." : "Only this excerpt is sent to Gemini when you ask."}</p>}
+      {!result && !busy && <p className="ai-help-status">{!online ? "You’re offline. Previously saved explanations are available; connect for a new one." : !available ? "Enable online lookup and AI assistance in Settings for new explanations." : "Only this excerpt is sent to Gemini, Groq, or OpenRouter when you ask."}</p>}
     </>}
     {error && <p className="online-lookup-error" role="status">{error}</p>}
     {result && <div className="context-result" aria-live="polite">
       {type === "sentence" && <div className="context-word-sense"><span className="definition-label">“{word}” HERE</span><p>{result.wordMeaning}</p></div>}
       <div className="meaning-card explanation-english"><span className="definition-label">SIMPLE ENGLISH</span><p>{result.simpleEnglish}</p></div>
-      <p className="ai-help-status">Gemini · {savedOffline ? "saved on this device for offline reading" : "AI explanation"}. AI can make mistakes.</p>
+      <p className="ai-help-status">{result.provider || "AI"} · {savedOffline ? "saved on this device for offline reading" : "AI explanation"}. AI can make mistakes.</p>
     </div>}
     {notice && <p className="ai-help-status" role="status">{notice}</p>}
   </div>;

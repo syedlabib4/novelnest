@@ -12,9 +12,9 @@ npm run build
 npm start
 ~~~
 
-Open http://127.0.0.1:3000. The preview serves the static frontend and native-equivalent API handlers. Next dev serves the frontend only; use the production preview for Atlas and Gemini calls.
+Open http://127.0.0.1:3000. The preview serves the static frontend and native-equivalent API handlers. Next dev serves the frontend only; use the production preview for Atlas and AI calls.
 
-Copy .env.example to ignored .env.local and configure server-only MONGODB_URI, optional MONGODB_DB (defaults to novelnest), GEMINI_API_KEY and optional GEMINI_MODEL. The existing Gemini model setting is reused. Never use NEXT_PUBLIC_ for credentials. Rotate any database password shared in chat and replace the MONGODB_URI secret on Vercel afterwards.
+Copy .env.example to ignored .env.local and configure server-only MONGODB_URI, optional MONGODB_DB (defaults to novelnest), GEMINI_API_KEY and optional GEMINI_MODEL. Add the optional server-only GROQ_API_KEY (and GROQ_MODEL, default openai/gpt-oss-120b) for the single-account backup. OPENROUTER_API_KEY enables a third provider; OPENROUTER_MODEL defaults to nvidia/nemotron-3.5-super-vl:free. The existing Gemini model setting is reused. Never use NEXT_PUBLIC_ for credentials. Rotate any database password shared in chat and replace the MONGODB_URI secret on Vercel afterwards.
 
 For a UI-only preview without writing to Atlas:
 
@@ -48,7 +48,15 @@ A small top-right chat button opens an overlay sidebar. Type questions or use pr
 
 An optional spoiler switch restricts the supplied text to the current page and earlier. Ordinary books use all available text up to a 1.5-million-character context budget. Larger books use relevant and distributed excerpts, including the ending; the response identifies this as selected-passage coverage. Unreadable scanned pages are counted as missing text rather than silently invented. Recognize their text first if needed.
 
-Chat calls are explicit and require connectivity and enabled online/Gemini settings. The selected book's text and recent messages are sent to Gemini for those questions. Chat history is saved in this browser and remains readable offline; new answers need a connection. AI can be wrong, and selected-passage coverage is not a complete-book guarantee. The server bounds inputs, sanitizes errors and applies a best-effort per-instance request limit. This does not replace hosting authentication or a distributed public-service quota.
+Chat calls are explicit and require connectivity and enabled online/Gemini settings. The selected book's text and recent messages are sent to Gemini for those questions. Chat history is saved in this browser and remains readable offline; new answers need a connection. AI can be wrong, and selected-passage coverage is not a complete-book guarantee. The server bounds inputs, sanitizes errors and applies a best-effort per-instance request limit. Free tiers do not guarantee continuous availability. This does not replace hosting authentication or a distributed public-service quota.
+
+## AI backup
+
+Gemini remains primary, followed by Groq, then OpenRouter free models, for all three AI routes. Word definitions (including simple word help), sentence/paragraph/selection explanations and book chat automatically try one Groq account if Gemini is unavailable, rate limited, times out or produces an invalid response. OpenRouter is tried only if the earlier services cannot answer. Valid not-found results and the app's own request limits do not trigger extra provider calls. Cancelling a request prevents failover. This is a single-account backup, not a multi-account quota pool. OpenRouter accepts only free model IDs and sends a zero-price ceiling for prompt, completion and per-request pricing. No code enables billing or paid inference. Gemini and Groq accounts must remain on their free plans; creating a key alone does not establish the account billing tier.
+
+The shared portable handler uses OpenAI-compatible Groq/OpenRouter endpoints and strict JSON schemas for definitions and excerpts. Its key is read only by server functions. Provider names are returned accurately, and Groq definitions/explanations remain available through the existing offline caches. The reader's AI assistance setting controls both providers.
+
+Book chat uses at most 10,000 characters of relevant/distributed book passages and bounded recent conversation on either backup, preserving PDF page labels and the selected spoiler boundary. Large books are explicitly marked as selected-passage coverage; the backup cannot guarantee complete-book summaries. All providers still enforce their own request and token limits. If all are unavailable, the UI gives a friendly retry message instead of raw provider/account errors.
 
 ## Offline dictionary and privacy
 
@@ -66,7 +74,7 @@ Next.js produces a static export in out/. Native Vercel functions provide:
 - /api/chat: selected-book Gemini questions with page evidence and spoiler limits.
 - /api/meaning and /api/context: existing word and excerpt explanations.
 
-Vercel uses Node 24, the Other preset, npm ci and npm run build. Set MONGODB_URI and GEMINI_API_KEY as Production secrets. MONGODB_DB and GEMINI_MODEL are non-secret server configuration. New environment values apply to subsequent deployments; no credentials belong in Git or frontend code. Vercel Git integration builds pushes to main.
+Vercel uses Node 24, the Other preset, npm ci and npm run build. Set MONGODB_URI, GEMINI_API_KEY, GROQ_API_KEY and OPENROUTER_API_KEY as Production secrets. MONGODB_DB, GEMINI_MODEL, GROQ_MODEL and OPENROUTER_MODEL are non-secret server configuration. New environment values apply to subsequent deployments; no credentials belong in Git or frontend code. Vercel Git integration builds pushes to main.
 
 prepare-assets copies local PDF/OCR resources, generates app icons and creates the sample PDF. build-offline hashes the exported shell and generates sw.js. Navigation is network-first with offline fallback; known runtime assets are cached, dictionary shards live in IndexedDB, and OCR assets cache on demand. The sample PDF contains generated metadata, so rebuilding can change its bytes without source edits.
 

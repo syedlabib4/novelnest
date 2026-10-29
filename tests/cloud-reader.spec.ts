@@ -84,14 +84,27 @@ test("book chat overlays the unchanged reader, sends follow-ups and spoiler boun
 
 test("cloud upload limits preserve the existing offline library", async ({ page }) => {
   let full = false;
-  await page.route("**/api/books**", route => route.fulfill(full && route.request().method() === "POST" ? { status: 409, json: { error: "Your cloud shelf holds two books. Delete one before adding another." } } : { status: 503, json: { configured: false } }));
+  await page.route("**/api/books**", route => route.fulfill(full && route.request().method() === "POST" ? { status: 409, json: { error: "Not enough cloud storage. Your library has a 100 MB PDF limit. Delete some books to free up space, then try again." } } : { status: 503, json: { configured: false } }));
   await page.goto("/"); await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
   await expect(page.locator('[data-book-page="1"] .pdf-page-stage')).toHaveAttribute("data-rendered", "true");
   await page.goBack(); full = true;
   await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
-  await expect(page.getByRole("dialog")).toContainText("cloud shelf holds two books");
+  await expect(page.getByRole("dialog")).toContainText("Delete some books to free up space");
+  await expect(page.getByRole("dialog", { name: "Free up library space" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Go to library", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await expect(page.locator(".shelf-book")).toHaveCount(1);
+});
+
+test("settings hide atmosphere and enable the three reading options despite older saved preferences", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("novelnest-preferences", JSON.stringify({ readingAmbience: "stars", onlineLookup: false, aiLookup: false, pageTransitions: false })));
+  await page.route("**/api/books**", route => route.fulfill({ status: 503, json: { configured: false } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  for (const name of ["Reading atmosphere", "Smooth page transitions", "Online dictionary fallback", "AI assistance"]) await expect(page.getByLabel(name, { exact: true })).toHaveCount(0);
+  await page.getByLabel("Choose a novel PDF").setInputFiles(path.resolve("public/sample.pdf"));
+  await expect(page.locator('[data-book-page="1"] .pdf-page-stage')).toHaveAttribute("data-rendered", "true");
+  await expect(page.locator(".reader-atmosphere")).toHaveCount(0);
 });
 
 test("the simplified library and reader have no vocabulary or redundant navigation controls", async ({ page }) => {

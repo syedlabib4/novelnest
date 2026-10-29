@@ -13,7 +13,7 @@
     "dictionary:import": "node scripts/import-dictionary.mjs",
     "dictionary:download-wordnet": "node scripts/download-wordnet.mjs",
     "test": "npm run test:unit && playwright test",
-    "test:unit": "node --test tests/server.test.mjs tests/context.test.mjs tests/reading-time.test.mjs tests/book-chat.test.mjs tests/fallback.test.mjs",
+    "test:unit": "node --test tests/server.test.mjs tests/context.test.mjs tests/reading-time.test.mjs tests/book-chat.test.mjs tests/fallback.test.mjs tests/book-storage.test.mjs",
     "test:cloud": "node scripts/verify-cloud.mjs"
   },
   "dependencies": {

@@ -38,7 +38,7 @@ try {
     } else { if (!response.ok) throw new Error(`Deployment access returned HTTP ${response.status}.`); break; }
   }
   const shelf = await data(await request("GET", "/api/books"), 200);
-  if (shelf.books.length >= 2) { console.log(JSON.stringify({ cloudShelf: "passed", existingBooksUntouched: true, liveChat: "not invoked because both book slots are occupied" })); }
+  if (shelf.usedBytes >= shelf.storageLimitBytes - 1024 * 1024) { console.log(JSON.stringify({ cloudShelf: "passed", existingBooksUntouched: true, liveChat: "not invoked because the cloud storage allowance is nearly full" })); }
   else {
     const pdf = await PDFDocument.create(), text = ["Mira is a gardener who shares seeds with her village.", "Mira teaches her neighbours to grow beans.", "The village celebrates a successful harvest."];
     for (const paragraph of text) pdf.addPage([600, 800]).drawText(paragraph, { x: 40, y: 700, size: 15 });

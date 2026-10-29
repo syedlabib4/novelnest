@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { database } from "./database.mjs";
+import { storageQuota, reserveStorage, releaseStorage, STORAGE_BYTES, MAX_BOOK_BYTES } from "./book-storage.mjs";
 import { HttpError, json, checkOrigin, bodyBytes, bodyJson } from "./http.mjs";
 
 export const PART_BYTES = 1024 * 1024;
@@ -8,6 +9,7 @@ const metadata = book => ({ id: book.bookId, cloud: true, title: book.title, fil
 
 async function purge(db, book) {
   await Promise.all([db.collection("book_parts").deleteMany({ bookId: book.bookId }), db.collection("book_pages").deleteMany({ bookId: book.bookId })]);
+  await releaseStorage(db, book);
   await db.collection("book_slots").updateOne({ _id: book._id, bookId: book.bookId, status: "deleting" }, { $set: { status: "empty" }, $unset: { bookId: "", token: "" } });
 }
 function validatePage(page, count) {
@@ -23,17 +25,17 @@ export async function handleBooks(request, env = process.env, getDatabase = data
     const url = new URL(request.url), id = url.searchParams.get("id");
     if (id && !validId(id)) throw new HttpError(400, "Invalid book.");
     const db = await getDatabase(env), slots = db.collection("book_slots");
+    const quota = await storageQuota(db);
     if (request.method === "GET" && !id) {
       const books = await slots.find({ status: "ready" }).sort({ addedAt: -1 }).toArray();
-      return json({ configured: true, limit: 2, books: books.map(metadata) });
+      const usage = await quota.findOne({ _id: "pdf-storage" });
+      return json({ configured: true, storageLimitBytes: STORAGE_BYTES, usedBytes: usage.usedBytes, maxBookBytes: MAX_BOOK_BYTES, books: books.map(metadata) });
     }
     if (request.method === "POST" && !id) {
       const input = await bodyJson(request, 100000);
       if (!validId(input.id) || typeof input.title !== "string" || !input.title.trim() || input.title.length > 500 || typeof input.filename !== "string" || input.filename.length > 500 || !Number.isInteger(input.size) || input.size < 1 || input.size > 50 * 1024 * 1024 || !Number.isInteger(input.pageCount) || input.pageCount < 1 || input.pageCount > 10000) throw new HttpError(400, "Choose a valid PDF up to 50 MB and 10,000 pages.");
       const existing = await slots.findOne({ bookId: input.id, status: "ready" });
       if (existing) return json({ alreadyUploaded: true, book: metadata(existing) });
-      // Two fixed slots make the limit atomic even with simultaneous uploads.
-      for (const number of [1, 2]) await slots.updateOne({ _id: number }, { $setOnInsert: { status: "empty" } }, { upsert: true });
       for (const unfinished of await slots.find({ status: "deleting" }).toArray()) await purge(db, unfinished);
       const stale = await slots.find({ status: "uploading", expiresAt: { $lt: Date.now() } }).toArray();
       for (const old of stale) {
@@ -41,8 +43,11 @@ export async function handleBooks(request, env = process.env, getDatabase = data
         if (claimed) await purge(db, claimed);
       }
       const token = randomUUID();
-      const book = await slots.findOneAndUpdate({ status: "empty" }, { $set: { status: "uploading", bookId: input.id, title: input.title.trim(), filename: input.filename, size: input.size, pageCount: input.pageCount, outline: Array.isArray(input.outline) ? input.outline.filter(item => typeof item?.title === "string" && item.title.length <= 500 && Number.isInteger(item.page) && item.page >= 1 && item.page <= input.pageCount).slice(0, 250) : [], addedAt: new Date().toISOString(), token, expiresAt: Date.now() + 30 * 60 * 1000 } }, { returnDocument: "after" });
-      if (!book) throw new HttpError(409, "Your cloud shelf holds two books. Delete one before adding another.");
+      const expiresAt = Date.now() + 30 * 60 * 1000;
+      const reserved = await reserveStorage(db, input.id, input.size, expiresAt);
+      if (!reserved) throw new HttpError(409, "Not enough cloud storage. Your library has a 100 MB PDF limit, including uploads in progress. Delete some books to free up space, then try again.");
+      const book = { _id: randomUUID(), status: "uploading", bookId: input.id, title: input.title.trim(), filename: input.filename, size: input.size, pageCount: input.pageCount, outline: Array.isArray(input.outline) ? input.outline.filter(item => typeof item?.title === "string" && item.title.length <= 500 && Number.isInteger(item.page) && item.page >= 1 && item.page <= input.pageCount).slice(0, 250) : [], addedAt: new Date().toISOString(), token, expiresAt };
+      await slots.insertOne(book);
       return json({ token, partBytes: PART_BYTES, book: metadata(book) }, 201);
     }
     if (!id) throw new HttpError(400, "Choose a book first.");

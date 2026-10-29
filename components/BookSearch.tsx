@@ -2,9 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { Dialog } from "./Dialog";
-import { getBookTextPages, get } from "@/lib/storage";
-import { ensureBookIndexed } from "@/lib/book-indexing";
-import type { Novel } from "@/lib/types";
+import { searchBook } from "@/lib/local-book-search";
 
 export function BookSearch({ bookId, onPage }: { bookId: string; onPage: (page: number) => void }) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState("");
@@ -57,14 +55,8 @@ export function BookSearch({ bookId, onPage }: { bookId: string; onPage: (page: 
     if (!term) { setStatus("Search for a word, name or phrase in this book."); return; }
     setStatus("Searching…");
     const timer = setTimeout(() => {
-      void (async () => { const book = await get<Novel>("books", bookId); if (book) await ensureBookIndexed(book, undefined, setStatus); return getBookTextPages(bookId); })().then(pages => {
+      void searchBook(bookId, term, value => { if (!cancelled) setStatus(value); }).then(matches => {
         if (cancelled) return;
-        const matches: typeof results = [];
-        for (const page of pages) {
-          const text = page.paragraphs.join(" ").replace(/\s+/g, " ");
-          const at = text.toLowerCase().indexOf(term.toLowerCase());
-          if (at >= 0) matches.push({ page: page.number, before: (at > 65 ? "…" : "") + text.slice(Math.max(0, at - 65), at), match: text.slice(at, at + term.length), after: text.slice(at + term.length, at + term.length + 110) + (at + term.length + 110 < text.length ? "…" : "") });
-        }
         setResults(matches); setStatus(matches.length ? `${matches.length} matching ${matches.length === 1 ? "page" : "pages"}` : "No matches in the readable text. Scanned pages need text recognition first.");
       }).catch(() => { if (!cancelled) setStatus("Couldn’t search this book. Please try again."); });
     }, 250);

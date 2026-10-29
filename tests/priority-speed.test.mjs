@@ -4,6 +4,7 @@ import { pdfResponse } from "../server/pdf-range.mjs";
 import { retrievePages, searchTerms } from "../server/search-index.mjs";
 import { recordProviderSuccess, preferGemini, backupProviders } from "../hosting-worker/index.js";
 import { handleBooks } from "../server/books.mjs";
+import { handleChat } from "../server/chat.mjs";
 
 test("PDF ranges span stored chunks exactly and reject invalid ranges", async () => {
   const size = 1024 * 1024 + 16, bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
@@ -35,9 +36,18 @@ test("recent successful provider timing influences routing without enabling prov
 });
 
 test("resume status exposes only completed part numbers and requires the upload token", async () => {
-  const db = { collection: name => name === "book_slots" ? { findOne: async () => ({ status: "uploading", bookId: "retry", token: "test-upload-token" }) } : { find: () => ({ project() { return this; }, toArray: async () => [{ number: 0 }, { number: 2 }] }) } };
+  const db = { collection: name => name === "book_slots" ? { findOne: async () => ({ status: "uploading", bookId: "retry", token: "test-upload-token" }) } : name === "book_deletions" ? { findOne: async () => null } : { find: () => ({ project() { return this; }, toArray: async () => [{ number: 0 }, { number: 2 }] }) } };
   const make = token => new Request("https://reader.test/api/books?id=retry&upload=1", { headers: { "x-upload-token": token } });
   const response = await handleBooks(make("test-upload-token"), { MONGODB_URI: "fixture" }, async () => db);
   assert.equal(response.status, 200); assert.deepEqual(await response.json(), { parts: [0, 2] });
   assert.equal((await handleBooks(make("wrong"), { MONGODB_URI: "fixture" }, async () => db)).status, 403);
+});
+
+test("This page supplies only that page and excludes history from a broader scope", async () => {
+  let prompt;
+  const db = { collection: name => ({ findOne: async query => name === "book_slots" ? { bookId: "page-scope", title: "Test story", pageCount: 3 } : query.number === 2 ? { number: 2, paragraphs: ["The current page teaches averages."] } : null }) };
+  const request = new Request("https://reader.test/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookId: "page-scope", scope: "page", currentPage: 2, messages: [{ role: "assistant", content: "Future secret ending", scope: "book", boundary: 3 }, { role: "user", content: "Explain this page." }] }) });
+  const response = await handleChat(request, { MONGODB_URI: "fixture", GEMINI_API_KEY: "scope-fixture", AI_COOLDOWNS_DISABLED: "true" }, { database: async () => db, generateText: async options => { prompt = options; return { text: "Averages explained. [p. 2]" }; } });
+  assert.equal(response.status, 200); assert.equal((await response.json()).scope, "page");
+  assert.match(prompt.instructions, /ONLY about PDF page 2/); assert.match(prompt.messages[0].content, /current page teaches/); assert.doesNotMatch(JSON.stringify(prompt.messages), /Future secret/);
 });

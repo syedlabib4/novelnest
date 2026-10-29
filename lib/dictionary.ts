@@ -7,6 +7,22 @@ type Manifest = { version: string; count: number; files: { letter: string; file:
 let installing: Promise<void> | null = null;
 type Entry = string | { definition: string; source: "WordNet" };
 const memory = new Map<string, Record<string, Entry>>();
+const shardLoads = new Map<string, Promise<void>>();
+async function installShard(shard: Manifest["files"][number]) {
+  if (shardLoads.has(shard.letter)) return shardLoads.get(shard.letter);
+  const task = (async () => {
+    if (await get<string>("state", `shard-${shard.letter}`) === shard.sha256 && await get("dictionary", shard.letter)) return;
+    const response = await fetch(`/dictionary/${shard.file}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("The dictionary download stopped. Connect and retry to finish it.");
+    const raw = await response.arrayBuffer();
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", raw))).map(n => n.toString(16).padStart(2, "0")).join("");
+    if (hash !== shard.sha256) throw new Error("A dictionary file was incomplete. Please retry the download.");
+    await put("dictionary", shard.letter, JSON.parse(new TextDecoder().decode(raw))); await put("state", `shard-${shard.letter}`, shard.sha256);
+    memory.delete(shard.letter); if (shard.letter === "_forms") irregularForms = undefined;
+  })().finally(() => shardLoads.delete(shard.letter));
+  shardLoads.set(shard.letter, task); return task;
+}
+export async function dictionaryInstalled() { return (await get<{ version: string }>("state", "dictionary-ready"))?.version === bundledManifest.version; }
 let irregularForms: Record<string, string[]> | undefined;
 // Small, original additions make common function words easier to read and provide
 // a few Roman Urdu examples. The full English dictionary is a separate asset.
@@ -49,18 +65,7 @@ export async function ensureDictionary(update: (s: DictionaryStatus) => void, ma
       let done = 0;
       for (const shard of manifest.files) {
         // A completed shard can be reused after an interrupted first download.
-        const installed = await get<string>("state", `shard-${shard.letter}`);
-        if (installed !== shard.sha256 || !(await get("dictionary", shard.letter))) {
-          const result = await fetch(`/dictionary/${shard.file}`, { cache: "no-store" });
-          if (!result.ok) throw new Error("The dictionary download stopped. Connect and retry to finish it.");
-          const raw = await result.arrayBuffer();
-          const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", raw))).map(n => n.toString(16).padStart(2, "0")).join("");
-          if (hash !== shard.sha256) throw new Error("A dictionary file was incomplete. Please retry the download.");
-          await put("dictionary", shard.letter, JSON.parse(new TextDecoder().decode(raw)));
-          await put("state", `shard-${shard.letter}`, shard.sha256);
-          memory.delete(shard.letter);
-          if (shard.letter === "_forms") irregularForms = undefined;
-        }
+        await installShard(shard);
         update({ state: "loading", progress: Math.round(++done / manifest.files.length * 100), count: manifest.count });
       }
       await put("state", "dictionary-ready", { count: manifest.count, version: manifest.version });
@@ -76,6 +81,9 @@ export async function lookup(value: string): Promise<Meaning> {
   if (!word) return { word, definition: "", romanUrdu: "", source: "unavailable" };
   const custom = await getCustom(word);
   if (custom) return { ...custom, word };
+  if (navigator.onLine && !await get<boolean>("state", "dictionary-auto-disabled")) {
+    await Promise.all(bundledManifest.files.filter(shard => shard.letter === word[0] || shard.letter === "_forms").map(async shard => { if (await get<string>("state", `shard-${shard.letter}`) !== shard.sha256) await installShard(shard); })).catch(() => {});
+  }
   const forms = irregularForms ?? await get<Record<string, string[]>>("dictionary", "_forms");
   if (forms) irregularForms = forms;
   const unpossessed = word.endsWith("'s") ? word.slice(0, -2) : word;

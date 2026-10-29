@@ -6,6 +6,7 @@ import { Shell } from "./Shell";
 import { BookCover } from "./BookCover";
 import { Bookshelf } from "./Bookshelf";
 import { ReadingProgress } from "./ReadingProgress";
+import { OfflineStatus } from "./OfflineStatus";
 
 export function Library() {
   const { novel, books, loaded, choosePdf, acceptFile, openSample, openBook, cloudError, cloudLoading, retryCloud, syncLocalBooks, syncingLocal } = useApp();
@@ -21,6 +22,7 @@ export function Library() {
         <div className="home-continue-details"><span className="home-format">PDF</span><h3>{featured.title}</h3><p>Page {featured.currentPage} of {featured.pageCount}</p>
           <div className="home-progress-row"><div className="progress-track" role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><div style={{ width: `${percent}%` }} /></div><span>{percent}%</span></div>
           <button className="button primary" disabled={opening} onClick={() => { setOpening(true); void openBook(featured.id).finally(() => setOpening(false)); }}>{opening ? "Opening…" : "Continue reading"}{opening ? <LoaderCircle size={17} className="spin" /> : <ArrowRight size={17} />}</button>
+          <OfflineStatus book={featured} />
         </div>
       </div> : <div className="home-empty"><Upload size={30} strokeWidth={1.3} /><p>Bring a book or your study notes. We’ll keep your place.</p><button className="button primary" onClick={choosePdf}><Plus size={17} />Add your first PDF</button><button className="text-button" onClick={() => void openSample()}>Try a sample book<ArrowRight size={15} /></button></div>}
       {dragging && <div className="drop-overlay"><Upload size={30} /><strong>Drop your PDF here</strong></div>}
@@ -28,7 +30,6 @@ export function Library() {
     <ReadingProgress />
     {cloudError && <div className="cloud-sync-notice" role="alert"><p>{cloudError} Books saved on this device remain available.</p><button className="button secondary" onClick={retryCloud}>Retry cloud sync</button></div>}
     {cloudLoading && !books.length && <p className="small muted" role="status">Loading your cloud library…</p>}
-    {!cloudError && !cloudLoading && books.some(book => !book.cloud) && <div className="cloud-sync-notice"><p>Some books are saved only on this device. Sync them to make them available on your other devices.</p><button className="button secondary" disabled={syncingLocal} onClick={() => void syncLocalBooks()}>{syncingLocal ? "Syncing books…" : "Sync local books"}</button></div>}
     <Bookshelf />
   </Shell>;
 }

@@ -8,10 +8,13 @@ import { saveOcrPage } from "@/lib/storage";
 import { contextAt, pdfContextText } from "@/lib/context";
 import { selectionText, wordSelectionAt } from "@/lib/reader-selection";
 import { allowReadingSelection, beginReadingPress, beginWordLookup, readingIntent, selectReadingWord } from "@/lib/reader-interaction";
+import { cachedCanvas, rememberCanvas } from "@/lib/render-cache";
+import { completeBookOpen } from "@/lib/performance";
 
-export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sharedDocument, active = true, aspectRatio = 1.414 }: { novel: Novel; page: ReadingPage; zoom: number; active?: boolean; aspectRatio?: number; document?: PDFDocumentProxy; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
+export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sharedDocument, active = true, draft = false, aspectRatio = 1.414 }: { novel: Novel; page: ReadingPage; zoom: number; active?: boolean; draft?: boolean; aspectRatio?: number; document?: PDFDocumentProxy; onWord: (anchor: Omit<WordAnchor, "token">) => void; onRecognized: (page: ReadingPage) => void }) {
   const host = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), textHost = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null), ocrAbort = useRef<AbortController | null>(null);
+  const completed = useRef<{ document: PDFDocumentProxy; key: string; full: boolean } | null>(null);
   const nativeText = useRef("");
   const scrollHost = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number; root: HTMLElement } | null>(null), hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), held = useRef(false);
@@ -47,6 +50,9 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sha
     observer.observe(element); return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    const signature = `${page.number}:${width}:${zoom}:${density}:${window.devicePixelRatio || 1}`;
+    if (canvas.current && completed.current?.document === doc && completed.current.key === signature && completed.current.full) return;
+    if (draft && canvas.current && nativeText.current) return;
     let active = true; let render: import("pdfjs-dist").RenderTask | undefined, layer: import("pdfjs-dist").TextLayer | undefined;
     setRendering(true); setHasText(false); setError(""); setOcrError(""); setOcrBusy(false); nativeText.current = "";
     clearTimeout(hold.current); press.current = null; held.current = false;
@@ -58,12 +64,15 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sha
     void (async () => {
       const pdfjs = await import("pdfjs-dist"); const pdfPage = await doc.getPage(page.number); if (!active) return;
       const base = pdfPage.getViewport({ scale: 1 }), viewport = pdfPage.getViewport({ scale: width * zoom / base.width });
-      const ratio = Math.min(Math.max(1, window.devicePixelRatio || 1) * density, Math.sqrt(16_000_000 / (viewport.width * viewport.height)), 8192 / Math.max(viewport.width, viewport.height));
-      const element = document.createElement("canvas"); element.width = Math.ceil(viewport.width * ratio); element.height = Math.ceil(viewport.height * ratio); element.setAttribute("aria-label", `PDF page ${page.number}`);
+      const ratio = Math.min(Math.max(1, window.devicePixelRatio || 1) * density * (draft ? .55 : 1), Math.sqrt((draft ? 2_000_000 : 16_000_000) / (viewport.width * viewport.height)), 8192 / Math.max(viewport.width, viewport.height));
+      const key = `${page.number}:${viewport.width}:${viewport.height}:${ratio}`;
+      const cached = cachedCanvas(doc, key), element = cached ?? document.createElement("canvas");
+      if (!cached) { element.width = Math.ceil(viewport.width * ratio); element.height = Math.ceil(viewport.height * ratio); }
+      element.setAttribute("aria-label", `PDF page ${page.number}`);
       element.style.width = "100%"; element.style.height = "100%";
       canvas.current = element; surface.current!.replaceChildren(element); setSize({ width: viewport.width, height: viewport.height });
-      render = pdfPage.render({ canvas: element, viewport, transform: [element.width / viewport.width, 0, 0, element.height / viewport.height, 0, 0] });
-      await render.promise; if (!active) return;
+      if (!cached) { render = pdfPage.render({ canvas: element, viewport, transform: [element.width / viewport.width, 0, 0, element.height / viewport.height, 0, 0] }); await render.promise; }
+      if (!active) return;
       const text = await pdfPage.getTextContent(); if (!active) return;
       const selectable = text.items.some(item => "str" in item && item.str.trim()); setHasText(selectable);
       if (selectable) {
@@ -73,11 +82,11 @@ export function PdfPage({ novel, page, zoom, onWord, onRecognized, document: sha
         const model = pdfContextText(text.items.filter(item => "str" in item)); nativeText.current = model.text; selectionText.set(container, model.text);
         layer.textDivs.forEach((span, index) => { span.dataset.contextStart = String(model.offsets[index]); });
       }
-      if (active) setRendering(false);
+      if (active) { completed.current = { document: doc, key: signature, full: !draft }; rememberCanvas(doc, key, element); setRendering(false); if (page.number === novel.currentPage) completeBookOpen(novel.id); }
       requestAnimationFrame(() => { if (active && scroll) scroll.scrollLeft = Math.max(0, center * viewport.width - scroll.clientWidth / 2); });
     })().catch(e => { if (active && e?.name !== "RenderingCancelledException") { setRendering(false); setError("Couldn’t display this PDF page. Reopen the book to try again."); } });
     return () => { active = false; render?.cancel(); layer?.cancel(); ocrAbort.current?.abort(); clearTimeout(hold.current); press.current = null; };
-  }, [doc, width, page.number, density, zoom]);
+  }, [doc, width, page.number, density, zoom, draft]);
   useEffect(() => {
     const element = ocrHost.current; if (element) selectionText.set(element, ocrModel.text);
     return () => { if (element) selectionText.delete(element); };

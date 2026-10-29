@@ -59,7 +59,7 @@ test("book chat overlays the unchanged reader, sends follow-ups and spoiler boun
   await page.getByRole("button", { name: "Open book chat", exact: true }).click();
   const chat = page.getByRole("complementary", { name: "Book companion" });
   await expect(chat).toBeVisible(); expect((await page.locator(".reading-paper").boundingBox())!.width).toBe(width);
-  await chat.getByLabel(/Avoid spoilers after page/).check();
+  await chat.getByLabel(/Avoid spoilers through page/).check();
   await chat.getByRole("textbox", { name: "Ask about this book" }).fill("Give me a summary.");
   await chat.getByRole("button", { name: "Send book question" }).click();
   await expect(chat.getByRole("log")).toContainText("The Bennets discuss");

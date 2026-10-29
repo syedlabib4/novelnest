@@ -21,6 +21,7 @@ export function WordDefinitionPopup({ anchor, onClose }: { anchor: WordAnchor; o
   const [onlineLoading, setOnlineLoading] = useState(false), [onlineError, setOnlineError] = useState("");
   const [onlineStage, setOnlineStage] = useState("");
   const [retry, setRetry] = useState(0);
+  useEffect(() => { window.dispatchEvent(new Event("novelnest-dictionary-needed")); }, [anchor.word]);
   useEffect(() => {
     let cancelled = false; const controller = new AbortController();
     setMeaning(null); setPosition(null); setOnlineLoading(false); setOnlineError("");

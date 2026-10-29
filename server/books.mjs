@@ -30,12 +30,14 @@ export async function handleBooks(request, env = process.env, getDatabase = data
     const quota = !id ? await storageQuota(db) : null;
     if (request.method === "GET" && !id) {
       const books = await slots.find({ status: "ready" }).sort({ addedAt: -1 }).toArray();
+      const deleted = await db.collection("book_deletions").find({}).toArray(), deletedIds = deleted.map(book => book._id);
       const usage = await quota.findOne({ _id: "pdf-storage" });
-      return json({ configured: true, storageLimitBytes: STORAGE_BYTES, usedBytes: usage.usedBytes, maxBookBytes: MAX_BOOK_BYTES, books: books.map(metadata) });
+      return json({ configured: true, storageLimitBytes: STORAGE_BYTES, usedBytes: usage.usedBytes, maxBookBytes: MAX_BOOK_BYTES, books: books.filter(book => !deletedIds.includes(book.bookId)).map(metadata), deletedIds });
     }
     if (request.method === "POST" && !id) {
       const input = await bodyJson(request, 100000);
       if (!validId(input.id) || typeof input.title !== "string" || !input.title.trim() || input.title.length > 500 || typeof input.filename !== "string" || input.filename.length > 500 || !Number.isInteger(input.size) || input.size < 1 || input.size > 50 * 1024 * 1024 || !Number.isInteger(input.pageCount) || input.pageCount < 1 || input.pageCount > 10000) throw new HttpError(400, "Choose a valid PDF up to 50 MB and 10,000 pages.");
+      if (await db.collection("book_deletions").findOne({ _id: input.id })) throw new HttpError(410, "This book was removed from the library.");
       const existing = await slots.findOne({ bookId: input.id, status: { $in: ["ready", "uploading"] } });
       if (existing?.status === "ready") return json({ alreadyUploaded: true, book: metadata(existing) });
       // A reload can interrupt a background transfer. Reuse its reservation and
@@ -64,11 +66,18 @@ export async function handleBooks(request, env = process.env, getDatabase = data
       }
       const book = { _id: randomUUID(), status: "uploading", bookId: input.id, title: input.title.trim(), filename: input.filename, size: input.size, pageCount: input.pageCount, outline: Array.isArray(input.outline) ? input.outline.filter(item => typeof item?.title === "string" && item.title.length <= 500 && Number.isInteger(item.page) && item.page >= 1 && item.page <= input.pageCount).slice(0, 250) : [], addedAt: new Date().toISOString(), token, expiresAt };
       await slots.insertOne(book);
+      if (await db.collection("book_deletions").findOne({ _id: input.id })) {
+        const claimed = await slots.findOneAndUpdate({ _id: book._id, status: "uploading" }, { $set: { status: "deleting" } }, { returnDocument: "after" });
+        if (claimed) await purge(db, claimed);
+        throw new HttpError(410, "This book was removed from the library.");
+      }
       return json({ token, partBytes: PART_BYTES, book: metadata(book) }, 201);
     }
     if (!id) throw new HttpError(400, "Choose a book first.");
+    if (request.method === "DELETE") await db.collection("book_deletions").updateOne({ _id: id }, { $set: { deletedAt: Date.now() } }, { upsert: true });
     const book = await slots.findOne({ bookId: id, status: { $in: ["ready", "uploading"] } });
-    if (!book) throw new HttpError(404, "This book is no longer on your cloud shelf.");
+    if (!book) { if (request.method === "DELETE") return json({ deleted: true }); throw new HttpError(404, "This book is no longer on your cloud shelf."); }
+    if (request.method !== "DELETE" && await db.collection("book_deletions").findOne({ _id: id })) throw new HttpError(410, "This book was removed from the library.");
     if (["GET", "HEAD"].includes(request.method) && book.status === "ready" && url.searchParams.has("pdf")) return pdfResponse(request, db, book);
     if (request.method === "GET" && book.status === "uploading" && url.searchParams.has("upload")) {
       if (request.headers.get("x-upload-token") !== book.token) throw new HttpError(403, "This upload has expired.");
@@ -90,6 +99,10 @@ export async function handleBooks(request, env = process.env, getDatabase = data
         const pages = input.pages.map(page => validatePage(page, book.pageCount));
         await db.collection("book_pages").bulkWrite(pages.map(page => ({ updateOne: { filter: { bookId: id, number: page.number }, update: { $set: { paragraphs: page.paragraphs, terms: page.terms, characters: page.paragraphs.join("\n").length } }, upsert: true } })));
       }
+      if (await db.collection("book_deletions").findOne({ _id: id })) {
+        await Promise.all([db.collection("book_parts").deleteMany({ bookId: id }), db.collection("book_pages").deleteMany({ bookId: id })]);
+        throw new HttpError(410, "This book was removed from the library.");
+      }
       await slots.updateOne({ _id: book._id, token: book.token, status: "uploading" }, { $set: { expiresAt: Date.now() + 30 * 60 * 1000 } });
       return json({ saved: true });
     }
@@ -103,7 +116,7 @@ export async function handleBooks(request, env = process.env, getDatabase = data
       return json({ book: metadata(ready) });
     }
     if (request.method === "DELETE") {
-      const claimed = await slots.findOneAndUpdate({ _id: book._id, bookId: id, status: book.status }, { $set: { status: "deleting" } }, { returnDocument: "after" });
+      const claimed = await slots.findOneAndUpdate({ _id: book._id, bookId: id, status: { $in: ["ready", "uploading"] } }, { $set: { status: "deleting" } }, { returnDocument: "after" });
       if (claimed) await purge(db, claimed);
       return json({ deleted: true });
     }

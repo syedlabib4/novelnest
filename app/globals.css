@@ -814,3 +814,21 @@ html:fullscreen .reader-layout .pdf-page-scroll::-webkit-scrollbar { display:non
 .pdf-color-options { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .pdf-color-options .theme-option { min-height:96px; font-size:12px; }
 .theme-option.original { background:#fff; border-color:#ddd; color:#252525; }
+.book-offline-status { display:block; margin-top:8px; font-size:12px; }
+.companion-scope { display:flex; gap:3px; margin:8px 20px 14px; padding:3px; border:1px solid var(--border); border-radius:24px; width:fit-content; background:var(--surface-soft); }
+.companion-scope button { padding:8px 22px; border-radius:20px; color:var(--muted); font-size:12px; }
+.companion-scope button[aria-pressed="true"] { background:var(--accent); color:var(--background); }
+.companion-actions { display:grid; grid-template-columns:1fr 1.35fr 1.25fr; gap:8px; padding:0 20px 16px; border-bottom:1px solid var(--border); }
+.companion-actions>button,.companion-actions>label { display:flex; align-items:center; justify-content:center; gap:8px; padding:12px 8px; border:1px solid var(--border); border-radius:12px; background:var(--surface-soft); font-size:11px; line-height:1.4; cursor:pointer; text-align:left; }
+.companion-actions svg { flex-shrink:0; color:var(--accent); }
+.companion-spoilers { position:relative; }
+.companion-spoilers input { width:12px; height:12px; margin:0; accent-color:var(--accent); }
+.companion-spoilers.selected { border-color:var(--accent); }
+.book-chat-message.assistant { padding:18px; border:1px solid var(--border); border-radius:16px; background:var(--surface-soft); box-shadow:0 4px 18px #0000000d; }
+.book-chat-message.assistant .chat-speaker { color:var(--accent); letter-spacing:1.4px; font-size:8px; }
+.book-chat-message.assistant .text-button { margin-top:12px; padding:7px 12px; border:1px solid var(--border); border-radius:20px; font-size:11px; }
+.book-chat-heading h2 { font-size:25px; }
+.book-chat-welcome { padding:18px 0; }
+.book-chat-panel .book-chat-form { border-radius:18px; }
+@media(max-width:480px) { .companion-actions { padding-inline:12px; gap:5px; } .companion-actions>button,.companion-actions>label { padding:10px 5px; font-size:10px; gap:5px; } .companion-actions svg { width:15px; } .book-chat-messages { padding:16px 12px; } }
+[data-theme="black"] .book-chat-panel { --accent:#d9b976; --accent-soft:#292319; color:#f1eadc; }

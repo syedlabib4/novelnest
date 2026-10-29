@@ -58,7 +58,7 @@ test("existing books count toward capacity; deletion frees bytes exactly once", 
   assert.equal((await call("POST", "new", 50 * MB)).status, 201);
   assert.equal((await call("POST", "over", 1)).status, 409);
   assert.equal((await call("DELETE", "old")).status, 200);
-  assert.equal((await call("DELETE", "old")).status, 404);
+  assert.equal((await call("DELETE", "old")).status, 200);
   assert.equal((await call("POST", "replacement", 50 * MB)).status, 201);
   assert.equal((await (await call("GET")).json()).usedBytes, 100 * MB);
   assert.equal((await call("POST", "oversize", 50 * MB + 1)).status, 400);
@@ -82,4 +82,13 @@ test("expired uploads and orphaned reservations release space without deleting r
   collections.get("book_storage")[0].usedBytes += 50 * MB;
   assert.equal((await call("POST", "fresh", 50 * MB)).status, 201);
   assert.equal((await (await call("GET")).json()).usedBytes, 50 * MB);
+});
+
+test("deleted uploads cannot be recreated by a stale background retry", async () => {
+  const { call } = fixture();
+  assert.equal((await call("POST", "removed-upload", 2 * MB)).status, 201);
+  assert.equal((await call("DELETE", "removed-upload")).status, 200);
+  assert.equal((await call("POST", "removed-upload", 2 * MB)).status, 410);
+  const shelf = await (await call("GET")).json();
+  assert.equal(shelf.usedBytes, 0); assert.deepEqual(shelf.books, []); assert.ok(shelf.deletedIds.includes("removed-upload"));
 });

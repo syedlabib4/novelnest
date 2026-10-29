@@ -6,11 +6,12 @@ import { PdfPage } from "./PdfPage";
 import { getPage, saveOcrPage, storageError } from "@/lib/storage";
 import type { Novel, ReadingPage } from "@/lib/types";
 import type { WordAnchor } from "./WordDefinitionPopup";
+import { useScrollQuality } from "./useScrollQuality";
 
 export interface VerticalBookHandle { go: (number: number, offset?: number, smooth?: boolean) => void; offset: (number: number) => number }
 interface Props { novel: Novel; zoom: number; activePage: number; afterPage: ReactNode; onPosition: (number: number, offset: number) => void; onWord: (value: Omit<WordAnchor, "token">, page: number) => void; onRecognized: (page: ReadingPage) => void }
 
-function PageSlot({ number, novel, doc, zoom, ratio, active, afterPage, onWord, onRecognized }: { number: number; novel: Novel; doc: PDFDocumentProxy; zoom: number; ratio: number; active: boolean; afterPage: ReactNode; onWord: Props["onWord"]; onRecognized: Props["onRecognized"] }) {
+function PageSlot({ number, novel, doc, zoom, ratio, active, draft, afterPage, onWord, onRecognized }: { number: number; novel: Novel; doc: PDFDocumentProxy; zoom: number; ratio: number; active: boolean; draft: boolean; afterPage: ReactNode; onWord: Props["onWord"]; onRecognized: Props["onRecognized"] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false), [page, setPage] = useState<ReadingPage | null>(null), [error, setError] = useState("");
   const [measuredRatio, setMeasuredRatio] = useState(0);
@@ -40,11 +41,13 @@ function PageSlot({ number, novel, doc, zoom, ratio, active, afterPage, onWord, 
   }, [near]);
   useEffect(() => { setMeasuredRatio(0); }, [zoom]);
   return <section ref={ref} className="vertical-book-page" data-book-page={number} aria-label={`Book page ${number}`} style={{ aspectRatio: near ? undefined : `1 / ${measuredRatio || ratio * zoom}` }}>
-    {near ? <>{error ? <p role="alert">{error}</p> : page ? <PdfPage aspectRatio={ratio} active={active} novel={novel} page={page} zoom={zoom} document={doc} onWord={value => onWord(value, number)} onRecognized={value => { setPage(value); onRecognized(value); }} /> : <div className="vertical-page-loading" style={{ aspectRatio: `1 / ${ratio * zoom}` }}><LoaderCircle className="spin" />Page {number}</div>}{active && afterPage}</> : <span className="vertical-page-placeholder">Page {number}</span>}
+    {near ? <>{error ? <p role="alert">{error}</p> : page ? <PdfPage aspectRatio={ratio} active={active} draft={draft} novel={novel} page={page} zoom={zoom} document={doc} onWord={value => onWord(value, number)} onRecognized={value => { setPage(value); onRecognized(value); }} /> : <div className="vertical-page-loading" style={{ aspectRatio: `1 / ${ratio * zoom}` }}><LoaderCircle className="spin" />Page {number}</div>}{active && afterPage}</> : <span className="vertical-page-placeholder">Page {number}</span>}
   </section>;
 }
 
 export const VerticalBook = forwardRef<VerticalBookHandle, Props>(function VerticalBook({ novel, zoom, activePage, afterPage, onPosition, onWord, onRecognized }, ref) {
+  const draft = useScrollQuality();
+  useEffect(() => { const retry = () => { if (novel.remotePdf) void import("@/lib/cloud-books").then(module => module.cacheRemoteBook(novel.id)).catch(() => {}); }; window.addEventListener("online", retry); return () => window.removeEventListener("online", retry); }, [novel.id, novel.remotePdf]);
   const host = useRef<HTMLDivElement>(null), [doc, setDoc] = useState<PDFDocumentProxy | null>(null), [error, setError] = useState("");
   const [ratio, setRatio] = useState(1.414);
   const initial = useRef({ page: novel.currentPage, offset: novel.scroll });
@@ -98,5 +101,5 @@ export const VerticalBook = forwardRef<VerticalBookHandle, Props>(function Verti
   }, [doc]);
   if (error) return <p role="alert">{error}</p>;
   if (!doc) return <div className="reader-loading"><LoaderCircle className="spin" /><p>Opening your book…</p></div>;
-  return <div ref={host} className="vertical-book">{Array.from({ length: novel.pageCount }, (_, index) => <PageSlot key={`${novel.id}:${index + 1}`} number={index + 1} novel={novel} doc={doc} ratio={ratio} zoom={zoom} active={activePage === index + 1} afterPage={afterPage} onWord={onWord} onRecognized={onRecognized} />)}</div>;
+  return <div ref={host} className="vertical-book">{Array.from({ length: novel.pageCount }, (_, index) => <PageSlot key={`${novel.id}:${index + 1}`} number={index + 1} novel={novel} doc={doc} ratio={ratio} zoom={zoom} active={activePage === index + 1} draft={draft} afterPage={afterPage} onWord={onWord} onRecognized={onRecognized} />)}</div>;
 });

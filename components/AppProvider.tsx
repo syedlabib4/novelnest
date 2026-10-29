@@ -4,9 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Check, CheckCheck, Download, FileText, Heart, Leaf, LoaderCircle, Monitor, Moon, ShieldCheck, Sun, Trash2, WifiOff, X } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { activateBook, allBooks, clearData, deleteBook, get, getNovel, markCloudBook, put, saveNovel, savePosition, storageError } from "@/lib/storage";
-import { ensureDictionary, clearDictionaryMemory } from "@/lib/dictionary";
+import { ensureDictionary, clearDictionaryMemory, dictionaryInstalled } from "@/lib/dictionary";
 import { defaultPreferences, type BookSummary, type DictionaryStatus, type Novel, type Preferences } from "@/lib/types";
-import { CloudRequestError, cloudBooks, deleteCloudBook, prepareBookChat } from "@/lib/cloud-books";
+import { CloudRequestError, cloudBooks, cancelBookUpload, drainBookJobs, prepareBookChat } from "@/lib/cloud-books";
+import { enqueueUpload, deletedBooks, jobs } from "@/lib/book-work";
+import { startBookOpen } from "@/lib/performance";
 import { ensureBookIndexed } from "@/lib/book-indexing";
 import { syncReadingProgress } from "@/lib/cloud-progress";
 
@@ -20,6 +22,7 @@ type AppContext = {
   showSettings: () => void; showInfo: () => void; toast: (message: string) => void;
   canInstall: boolean; install: () => Promise<void>;
   cloudError: string; cloudLoading: boolean; retryCloud: () => void; syncLocalBooks: () => Promise<void>; syncingLocal: boolean;
+  workPending: number;
 };
 const Context = createContext<AppContext | null>(null);
 export function useApp() { const value = useContext(Context); if (!value) throw new Error("App provider is missing."); return value; }
@@ -52,6 +55,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const fileInput = useRef<HTMLInputElement>(null), abortController = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const [cloudError, setCloudError] = useState(""), [cloudLoading, setCloudLoading] = useState(true), [syncingLocal, setSyncingLocal] = useState(false);
+  const [workPending, setWorkPending] = useState(0);
   const refreshing = useRef<Promise<void> | null>(null);
   const lastQueueAttempt = useRef(0);
   const refreshCloud = useCallback(() => {
@@ -62,20 +66,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const remote = await cloudBooks();
         if (!remote) throw new Error("Cloud books aren’t configured on this link. Open novelnest-coral.vercel.app to access your shared library.");
         const local = await allBooks().catch(() => []);
-        if (!busy.current && Date.now() - lastQueueAttempt.current > 30000) {
-          lastQueueAttempt.current = Date.now();
-          for (const summary of local.filter(book => book.pendingCloudUpload || !book.cloud)) {
-            if (remote.some(book => book.id === summary.id)) { await markCloudBook(summary.id); continue; }
-            const book = await get<Novel>("books", summary.id);
-            if (book) {
-              await prepareBookChat({ ...book, cloud: false }, new AbortController().signal, () => {});
-              remote.push({ ...summary, cloud: true, pendingCloudUpload: false });
-            }
-          }
-        }
+        for (const summary of local.filter(book => book.pendingCloudUpload || !book.cloud)) if (remote.some(book => book.id === summary.id)) await markCloudBook(summary.id);
         for (const item of remote) if (local.some(book => book.id === item.id) && item.progressUpdatedAt) await savePosition(item.id, item.currentPage, item.scroll, item.progressUpdatedAt, true);
-        const updated = await allBooks().catch(() => []), localIds = new Set(updated.map(book => book.id));
-        setBooks([...updated.map(book => ({ ...book, cloud: remote.some(item => item.id === book.id) })), ...remote.filter(book => !localIds.has(book.id))]);
+        const updated = await allBooks().catch(() => []), localIds = new Set(updated.map(book => book.id)), deleted = await deletedBooks();
+        setBooks([...updated.map(book => ({ ...book, cloud: remote.some(item => item.id === book.id) })), ...remote.filter(book => !deleted[book.id] && !localIds.has(book.id))]);
         if (!window.location.pathname.startsWith("/reader")) setNovel(await getNovel().catch(() => undefined) ?? null);
         setCloudError("");
       } catch (error) { if (error instanceof CloudRequestError && error.status === 409 && error.message.startsWith("Not enough cloud storage.")) setUploadError(error.message); setCloudError(error instanceof Error ? error.message : "Couldn’t load cloud books. Check your connection and retry."); }
@@ -83,6 +77,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
     return refreshing.current;
   }, []);
+  useEffect(() => {
+    if (!loaded) return;
+    const error = (value: unknown) => { setCloudError(storageError(value)); if (value instanceof CloudRequestError && value.message.startsWith("Not enough cloud storage.")) setUploadError(value.message); };
+    const run = () => { void drainBookJobs(error); };
+    run(); const timer = setInterval(run, 10000);
+    window.addEventListener("online", run); document.addEventListener("visibilitychange", run);
+    const updated = () => { void jobs().then(value => setWorkPending(Object.keys(value).length)); void Promise.all([allBooks(), deletedBooks()]).then(([local, deleted]) => setBooks(previous => [...local, ...previous.filter(book => !deleted[book.id] && !local.some(item => item.id === book.id))])); };
+    updated();
+    window.addEventListener("novelnest-library-updated", updated);
+    return () => { clearInterval(timer); window.removeEventListener("online", run); document.removeEventListener("visibilitychange", run); window.removeEventListener("novelnest-library-updated", updated); };
+  }, [loaded]);
   const syncLocalBooks = async () => {
     if (syncingLocal) return;
     setSyncingLocal(true);
@@ -98,7 +103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loaded) return;
     const refresh = (event?: Event) => { if (event?.type === "online") lastQueueAttempt.current = 0; if (!document.hidden) void refreshCloud(); };
-    const synced = () => { if (!window.location.pathname.startsWith("/reader")) void allBooks().then(local => setBooks(previous => [...local, ...previous.filter(book => !local.some(item => item.id === book.id))])); };
+    const synced = () => { if (!window.location.pathname.startsWith("/reader")) void Promise.all([allBooks(), deletedBooks()]).then(([local, deleted]) => setBooks(previous => [...local, ...previous.filter(book => !deleted[book.id] && !local.some(item => item.id === book.id))])); };
     refresh(); window.addEventListener("online", refresh); window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh);
     const retryTimer = window.setInterval(refresh, 30000);
     window.addEventListener("novelnest-progress-synced", synced);
@@ -122,9 +127,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const value = JSON.parse(localStorage.getItem("novelnest-preferences") || "null");
       if (value) setPreferencesState({ pdfPageColor: ["original", "ivory", "grey"].includes(value.pdfPageColor) ? value.pdfPageColor : defaultPreferences.pdfPageColor, theme: ["sepia", "pink", "dark", "black"].includes(value.theme) ? value.theme : defaultPreferences.theme, fontSize: Math.max(16, Math.min(30, Number(value.fontSize) || 20)), lineHeight: Math.max(1.5, Math.min(2.3, Number(value.lineHeight) || 1.9)), font: value.font === "sans" ? "sans" : "serif", onlineLookup: true, aiLookup: true, pdfZoom: Math.max(.75, Math.min(3, Number(value.pdfZoom) || 1)), readingAmbience: "off", pageTransitions: true });
     } catch { /* Defaults remain usable if preferences were corrupted. */ }
-    void ensureDictionary(setDictionary).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) }));
+    let dictionaryTimer: ReturnType<typeof setTimeout>, idle: number | undefined;
+    const startDictionary = () => { if (active) void ensureDictionary(setDictionary).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) })); };
+    const scheduleDictionary = () => { clearTimeout(dictionaryTimer); dictionaryTimer = setTimeout(() => { if (document.hidden) { scheduleDictionary(); return; } if ("requestIdleCallback" in window) idle = window.requestIdleCallback(startDictionary, { timeout: 2000 }); else startDictionary(); }, 2000); };
+    const needed = () => { clearTimeout(dictionaryTimer); if (idle !== undefined) window.cancelIdleCallback?.(idle); startDictionary(); };
+    void dictionaryInstalled().then(ready => { if (active) { if (ready) startDictionary(); else scheduleDictionary(); } });
+    window.addEventListener("novelnest-dictionary-needed", needed);
     setOnline(navigator.onLine);
-    const onOnline = () => { setOnline(true); void ensureDictionary(setDictionary).catch(e => setDictionary({ state: "error", progress: 0, count: 0, error: storageError(e) })); }, onOffline = () => setOnline(false);
+    const onOnline = () => { setOnline(true); scheduleDictionary(); }, onOffline = () => setOnline(false);
     const onInstall = (e: Event) => { e.preventDefault(); setInstallEvent(e as InstallEvent); };
     const installed = () => setInstallEvent(null);
     window.addEventListener("online", onOnline); window.addEventListener("offline", onOffline);
@@ -132,7 +142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then(() => { if (active) setShellReady(true); }).catch(() => { if (active) toast("Offline app setup didn’t finish. Keep this tab online and reload to retry."); });
     }
-    return () => { active = false; window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline); window.removeEventListener("beforeinstallprompt", onInstall); window.removeEventListener("appinstalled", installed); };
+    return () => { active = false; clearTimeout(dictionaryTimer); if (idle !== undefined) window.cancelIdleCallback?.(idle); window.removeEventListener("novelnest-dictionary-needed", needed); window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline); window.removeEventListener("beforeinstallprompt", onInstall); window.removeEventListener("appinstalled", installed); };
   }, [retryDictionary, toast]);
   useEffect(() => { document.documentElement.dataset.theme = preferences.theme; }, [preferences.theme]);
   useEffect(() => { document.documentElement.dataset.offlineReady = String(shellReady && dictionary.state === "ready"); }, [shellReady, dictionary.state]);
@@ -144,6 +154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (busy.current) return;
     busy.current = true;
     const controller = new AbortController(); abortController.current = controller;
+    const openedAt = performance.now();
     setUploadError(null);
     setUpload({ filename: file.name, size: file.size, progress: 0, label: "Getting things ready…", saving: false });
     try {
@@ -155,15 +166,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       controller.signal.throwIfAborted();
       setUpload(previous => previous && { ...previous, progress: 99, saving: true, label: "Saving your offline copy…" });
       await saveNovel(result.novel, result.pages);
+      await enqueueUpload(result.novel.id); startBookOpen(result.novel.id, openedAt);
       const { pdf: savedPdf, ...summary } = result.novel;
       setBooks(previous => [summary, ...previous.filter(book => book.id !== summary.id)]);
       setNovel(result.novel);
       void navigator.storage?.persist?.().catch(() => false);
       setUpload(null); router.push("/reader/"); lastQueueAttempt.current = 0; busy.current = false;
-      setTimeout(() => { void ensureBookIndexed(result.novel)
-        .then(() => prepareBookChat(result.novel, new AbortController().signal, () => {}))
-        .then(() => { lastQueueAttempt.current = 0; return refreshCloud(); })
-        .catch(error => { setCloudError(storageError(error)); if (error instanceof CloudRequestError && error.message.startsWith("Not enough cloud storage.")) setUploadError(error.message); }); }, 400);
+      setTimeout(() => { void drainBookJobs(error => { setCloudError(storageError(error)); if (error instanceof CloudRequestError && error.message.startsWith("Not enough cloud storage.")) setUploadError(error.message); }); }, 400);
     } catch (error) {
       setUpload(null);
       if (!controller.signal.aborted) setUploadError(storageError(error));
@@ -171,6 +180,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
   const acceptFile = (file: File) => { if (!busy.current) void processFile(file); };
   const openBook = async (id: string) => {
+    startBookOpen(id);
     try {
       const local = await allBooks();
       void syncReadingProgress().catch(() => {});
@@ -184,11 +194,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     catch (error) { toast(storageError(error)); }
   };
   const removeBook = async (id: string) => {
-    if (books.find(book => book.id === id)?.cloud) await deleteCloudBook(id);
+    await cancelBookUpload(id);
     await deleteBook(id);
-    const [book, shelf, remote] = await Promise.all([getNovel(), allBooks(), cloudBooks().catch(() => null)]);
-    const localIds = new Set(shelf.map(item => item.id));
-    setNovel(book ?? null); setBooks([...shelf, ...(remote || []).filter(item => !localIds.has(item.id))]);
+    setNovel(await getNovel() ?? null); setBooks(previous => previous.filter(book => book.id !== id));
+    void drainBookJobs().then(() => drainBookJobs()).then(() => refreshCloud());
   };
   const openSample = async () => {
     try {
@@ -211,7 +220,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (error) { toast(storageError(error)); } finally { setClearing(false); }
   };
   const readerSettings = typeof window !== "undefined" && window.location.pathname.startsWith("/reader");
-  return <Context.Provider value={{ novel, setNovel, books, openBook, removeBook, loaded, preferences, setPreferences, dictionary, retryDictionary, shellReady, online, choosePdf: () => fileInput.current?.click(), acceptFile, openSample, showSettings: () => { setConfirmClear(false); setPanel("settings"); }, showInfo: () => setPanel("info"), toast, canInstall: !!installEvent, install, cloudError, cloudLoading, retryCloud: () => { lastQueueAttempt.current = 0; void refreshCloud(); void syncReadingProgress().catch(() => {}); }, syncLocalBooks, syncingLocal }}>
+  return <Context.Provider value={{ novel, setNovel, books, openBook, removeBook, loaded, preferences, setPreferences, dictionary, retryDictionary, shellReady, online, choosePdf: () => fileInput.current?.click(), acceptFile, openSample, showSettings: () => { setConfirmClear(false); setPanel("settings"); }, showInfo: () => setPanel("info"), toast, canInstall: !!installEvent, install, cloudError, cloudLoading, retryCloud: () => { lastQueueAttempt.current = 0; void refreshCloud(); void drainBookJobs(error => setCloudError(storageError(error)), true); void syncReadingProgress().catch(() => {}); }, syncLocalBooks, syncingLocal, workPending }}>
     {children}
     <input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf" aria-label="Choose a novel PDF" onChange={e => { const file = e.target.files?.[0]; if (file) acceptFile(file); e.target.value = ""; }} />
     {message && <div className="toast" role="status"><CheckCheck size={18} /><span>{message}</span><button aria-label="Dismiss notification" onClick={() => setMessage("")}><X size={16} /></button></div>}

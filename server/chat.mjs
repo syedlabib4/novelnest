@@ -38,6 +38,7 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
     const input = await bodyJson(request, 40000);
     if (!input || typeof input.bookId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(input.bookId) || !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 16 || input.messages.some(message => !["user", "assistant"].includes(message?.role) || typeof message.content !== "string" || !message.content.trim() || message.content.length > 5000) || input.messages.at(-1).role !== "user") throw new HttpError(400, "Ask a question up to 5,000 characters.");
     if (!env.MONGODB_URI) throw new HttpError(503, "The cloud shelf is not configured yet.");
+    if (input.scope !== undefined && !["page", "book"].includes(input.scope)) throw new HttpError(400, "Choose This page or Whole book.");
     if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY && !mistralEnabled(env) && !cloudflareEnabled(env)) throw new HttpError(503, "AI chat is not configured yet. You can keep reading.");
     const identity = request.headers.get("x-vercel-forwarded-for") || request.headers.get("cf-connecting-ip") || "private-library", now = Date.now();
     for (const [key, value] of calls) if (value.reset < now) calls.delete(key);
@@ -50,14 +51,17 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
     const needsHistory = /\b(it|its|they|them|that|those|he|she|more detail|last answer|previous|continue|also)\b/i.test(input.messages.at(-1).content);
     const question = input.messages.filter(message => message.role === "user").slice(needsHistory ? -2 : -1).reverse().map(message => message.content.slice(0, 2000)).join(" ");
     const currentPage = Number.isInteger(input.currentPage) ? Math.min(maxPage, Math.max(1, input.currentPage)) : 1;
-    const retrieved = await retrievePages(db, { ...book, bookId: book.bookId || input.bookId }, maxPage, question, currentPage);
+    const onlyPage = input.scope === "page";
+    const single = onlyPage ? await db.collection("book_pages").findOne({ bookId: input.bookId, number: currentPage }) : null;
+    const retrieved = onlyPage ? { pages: single ? [single] : [], partial: book.pageCount > 1, readablePages: single?.paragraphs.join(" ").trim() ? 1 : 0 } : await retrievePages(db, { ...book, bookId: book.bookId || input.bookId }, maxPage, question, currentPage);
     const pages = retrieved.pages;
     let context = fastBookContext(pages, question, currentPage, !env.GEMINI_API_KEY);
     if (retrieved.partial) context.coverage = "selected passages";
     if (retrieved.readablePages !== undefined) context.readablePages = retrieved.readablePages;
-    const history = input.messages.slice(-6).map((message, index, recent) => ({ ...message, content: message.content.slice(0, index === recent.length - 1 ? 4000 : 900) }));
+    const allowed = input.messages.filter((message, index) => index === input.messages.length - 1 || (onlyPage ? message.scope === "page" && message.page === currentPage : maxPage < book.pageCount ? Number.isFinite(message.boundary) && message.boundary <= maxPage : true));
+    const history = allowed.slice(-6).map((message, index, recent) => ({ role: message.role, content: message.content.slice(0, index === recent.length - 1 ? 4000 : 900) }));
     const cacheEnabled = !dependencies.generateText && !dependencies.requestGroq && !dependencies.streamText;
-    const cacheKey = createHash("sha256").update(JSON.stringify([input.bookId, maxPage, context.text, needsHistory ? history : input.messages.at(-1).content.trim()])).digest("hex");
+    const cacheKey = createHash("sha256").update(JSON.stringify([input.bookId, input.scope ?? "book", maxPage, context.text, needsHistory ? history : input.messages.at(-1).content.trim()])).digest("hex");
     const cached = answers.get(cacheKey);
     if (cacheEnabled && cached?.until > Date.now()) { console.info(JSON.stringify({ event: "ai_chat", provider: cached.value.provider, cached: true, totalMs: Date.now() - started })); return json({ ...cached.value, cached: true, timings: { firstTextMs: 0, totalMs: Date.now() - started } }); }
     if (quota.count >= 6) throw new HttpError(429, "Please wait a minute before asking another book question.");
@@ -77,7 +81,7 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       const options = {
         model: google(model), maxOutputTokens: 1800, maxRetries: 0, temperature: .2,
         abortSignal: AbortSignal.any([providerSignal, AbortSignal.timeout(cloudflareEnabled(env) || mistralEnabled(env) || env.OPENROUTER_API_KEY || env.GROQ_API_KEY ? 4000 : 45000)]),
-        instructions: instructions(context) + " Default to a direct answer of about 150-250 words or fewer unless the reader requests depth or a broad summary.", messages: messages(context, history),
+        instructions: instructions(context) + (onlyPage ? ` Answer ONLY about PDF page ${currentPage}. If the question requires other pages, ask the reader to choose Whole book.` : "") + " Default to a direct answer of about 150-250 words or fewer unless the reader requests depth or a broad summary.", messages: messages(context, history),
       };
       if (dependencies.onChunk && !dependencies.generateText) {
         answer = "";
@@ -97,8 +101,8 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       if (retrieved.partial) context.coverage = "selected passages";
       if (retrieved.readablePages !== undefined) context.readablePages = retrieved.readablePages;
       // Bound recent history as well as book text for the backup's token budget.
-      const history = input.messages.slice(-4).map((message, index, recent) => ({ ...message, content: message.content.slice(0, index === recent.length - 1 ? 2000 : 700) }));
-      const options = { messages: [{ role: "system", content: instructions(context) + " Prefer concise answers unless more detail is requested." }, ...messages(context, history)], maxTokens: 1800, ...(dependencies.onChunk ? { onChunk: emit } : {}) };
+      const history = allowed.slice(-4).map((message, index, recent) => ({ role: message.role, content: message.content.slice(0, index === recent.length - 1 ? 2000 : 700) }));
+      const options = { messages: [{ role: "system", content: instructions(context) + (onlyPage ? ` Answer ONLY about PDF page ${currentPage}. Ask the reader to choose Whole book for other pages.` : "") + " Prefer concise answers unless more detail is requested." }, ...messages(context, history)], maxTokens: 1800, ...(dependencies.onChunk ? { onChunk: emit } : {}) };
       let failure = error;
       for (const backup of backupProviders(env, { chat: true, overrides: dependencies })) {
         if (!backup.enabled || providerSignal.aborted) continue;
@@ -111,7 +115,7 @@ export async function handleChat(request, env = process.env, dependencies = {}) 
       }
       if (!answer) throw failure;
     }
-    const value = { answer, provider, coverage: context.coverage, readablePages: context.readablePages, totalPages: maxPage, timings: { firstTextMs: firstText ? firstText - started : Date.now() - started, totalMs: Date.now() - started } };
+    const value = { answer, provider, scope: input.scope ?? "book", currentPage, coverage: context.coverage, readablePages: context.readablePages, totalPages: maxPage, timings: { firstTextMs: firstText ? firstText - started : Date.now() - started, totalMs: Date.now() - started } };
     if (cacheEnabled) { if (answers.size >= 80) answers.delete(answers.keys().next().value); answers.set(cacheKey, { until: Date.now() + 600000, value }); }
     console.info(JSON.stringify({ event: "ai_chat", provider, ...value.timings, cached: false }));
     return json(value);

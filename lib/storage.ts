@@ -1,7 +1,7 @@
 import type { Novel, ReadingPage, Vocabulary, Meaning, BookSummary, Annotation } from "./types";
 
 const stores = ["state", "pages", "dictionary", "custom", "vocabulary", "books", "bookPages", "annotations", "bookSummaries"] as const;
-const summary = ({ pdf, ...book }: Novel): BookSummary => book;
+const summary = ({ pdf, ...book }: Novel): BookSummary => ({ ...book, offlineReady: Boolean(pdf.size && !book.remotePdf) });
 type Store = typeof stores[number];
 let pending: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
@@ -80,6 +80,14 @@ export async function remove(store: Store, key: IDBValidKey): Promise<void> {
     tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error);
   });
 }
+export async function putBookState(id: string, key: string, value: unknown): Promise<void> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["books", "state"], "readwrite"), book = tx.objectStore("books").get(id);
+    book.onsuccess = () => { if (book.result) tx.objectStore("state").put(value, key); };
+    tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
 export async function allVocabulary(): Promise<Vocabulary[]> {
   const db = await database();
   return new Promise((resolve, reject) => {
@@ -118,6 +126,7 @@ export async function clearData() {
 }
 export async function getNovel(): Promise<Novel | undefined> {
   const id = await get<string>("state", "active-book");
+  if (id && (await get<Record<string, true>>("state", "deleted-books-v1"))?.[id]) return undefined;
   return id ? get<Novel>("books", id) : undefined;
 }
 export const getPage = (bookId: string, page: number) => get<ReadingPage>("bookPages", [bookId, page]);
@@ -128,7 +137,7 @@ export async function patchBook(id: string, patch: Partial<Novel>, pages: Readin
     const book = tx.objectStore("books").get(id), meta = tx.objectStore("bookSummaries").get(id);
     meta.onsuccess = () => {
       if (!book.result || !meta.result) return;
-      const next = { ...book.result, ...meta.result, ...patch };
+      const next = { ...book.result, ...meta.result, ...patch, ...(pages.length ? { searchRevision: Date.now() } : {}) };
       tx.objectStore("books").put(next, id); tx.objectStore("bookSummaries").put(summary(next), id);
       for (const page of pages) {
         const old = tx.objectStore("bookPages").get([id, page.number]);
@@ -149,18 +158,19 @@ export async function getBookTextPages(bookId: string): Promise<ReadingPage[]> {
 export async function saveOcrPage(bookId: string, page: ReadingPage): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["books", "bookPages"], "readwrite");
+    const tx = db.transaction(["books", "bookPages", "bookSummaries"], "readwrite");
     const book = tx.objectStore("books").get(bookId);
-    book.onsuccess = () => { if (book.result) tx.objectStore("bookPages").put(page, [bookId, page.number]); };
+    book.onsuccess = () => { if (book.result) { tx.objectStore("bookPages").put(page, [bookId, page.number]); const meta = tx.objectStore("bookSummaries").get(bookId); meta.onsuccess = () => { if (meta.result) tx.objectStore("bookSummaries").put({ ...meta.result, searchRevision: Date.now() }, bookId); }; } };
     tx.oncomplete = () => book.result ? resolve() : reject(new Error("This book is no longer on your shelf."));
     tx.onabort = tx.onerror = () => reject(tx.error);
   });
 }
 export async function allBooks(): Promise<BookSummary[]> {
   const db = await database();
+  const deleted = await get<Record<string, true>>("state", "deleted-books-v1") ?? {};
   return new Promise((resolve, reject) => {
     const request = db.transaction("bookSummaries").objectStore("bookSummaries").getAll();
-    request.onsuccess = () => resolve((request.result as BookSummary[]).sort((a, b) => b.addedAt.localeCompare(a.addedAt)));
+    request.onsuccess = () => resolve((request.result as BookSummary[]).filter(book => !deleted[book.id]).map(book => ({ ...book, offlineReady: book.offlineReady ?? !book.remotePdf })).sort((a, b) => b.addedAt.localeCompare(a.addedAt)));
     request.onerror = () => reject(request.error);
   });
 }
@@ -182,6 +192,7 @@ export async function deleteBook(id: string): Promise<void> {
     tx.objectStore("bookSummaries").delete(id);
     tx.objectStore("state").delete(`book-chat:${id}`);
     tx.objectStore("state").delete(`book-cover:${id}`);
+    tx.objectStore("state").delete(`search-index:${id}`);
     tx.objectStore("bookPages").delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
     const annotations = tx.objectStore("annotations").index("bookId").openCursor(IDBKeyRange.only(id));
     annotations.onsuccess = () => { const cursor = annotations.result; if (cursor) { cursor.delete(); cursor.continue(); } };

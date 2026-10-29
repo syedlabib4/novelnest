@@ -602,6 +602,7 @@ html:has(.reader-layout) { scroll-padding-top:0; }
 .book-search-results>button { display:grid; gap:7px; text-align:left; padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--surface-soft); color:var(--text); }
 .book-search-results span { font-size:13px; line-height:1.7; }
 .book-search-results mark { background:#f6dd86; color:#252012; border-radius:2px; }
+.pdf-text-layer ::highlight(book-search),.pdf-ocr-layer ::highlight(book-search) { background:#ffe04dcc; color:transparent; }
 @media(max-width:900px) { .book-search-toggle { right:12px; } }
 .reader-layout>:is(.reader-header,.reader-footer,.book-chat-toggle,.book-search-toggle) { transition:opacity 220ms ease; }
 .reader-controls-hidden>:is(.reader-header,.reader-footer,.book-chat-toggle,.book-search-toggle):not(:focus-visible):not(:has(:focus-visible)) { opacity:0; pointer-events:none; }

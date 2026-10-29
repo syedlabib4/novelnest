@@ -64,6 +64,17 @@ test("existing books count toward capacity; deletion frees bytes exactly once", 
   assert.equal((await call("POST", "oversize", 50 * MB + 1)).status, 400);
 });
 
+test("restarting a small unfinished upload reuses its token and storage reservation", async () => {
+  const { call, collections } = fixture();
+  const first = await (await call("POST", "interrupted", 2 * MB)).json();
+  const retry = await call("POST", "interrupted", 2 * MB);
+  assert.equal(retry.status, 201);
+  const resumed = await retry.json();
+  assert.equal(resumed.resumed, true); assert.equal(resumed.token, first.token);
+  assert.equal(collections.get("book_slots").filter(book => book.status === "uploading").length, 1);
+  assert.equal((await (await call("GET")).json()).usedBytes, 2 * MB);
+});
+
 test("expired uploads and orphaned reservations release space without deleting ready books", async () => {
   const { call, collections } = fixture([{ _id: 1, bookId: "stale", status: "uploading", size: 50 * MB, expiresAt: Date.now() - 1 }]);
   await call("GET");

@@ -34,8 +34,15 @@ export async function handleBooks(request, env = process.env, getDatabase = data
     if (request.method === "POST" && !id) {
       const input = await bodyJson(request, 100000);
       if (!validId(input.id) || typeof input.title !== "string" || !input.title.trim() || input.title.length > 500 || typeof input.filename !== "string" || input.filename.length > 500 || !Number.isInteger(input.size) || input.size < 1 || input.size > 50 * 1024 * 1024 || !Number.isInteger(input.pageCount) || input.pageCount < 1 || input.pageCount > 10000) throw new HttpError(400, "Choose a valid PDF up to 50 MB and 10,000 pages.");
-      const existing = await slots.findOne({ bookId: input.id, status: "ready" });
-      if (existing) return json({ alreadyUploaded: true, book: metadata(existing) });
+      const existing = await slots.findOne({ bookId: input.id, status: { $in: ["ready", "uploading"] } });
+      if (existing?.status === "ready") return json({ alreadyUploaded: true, book: metadata(existing) });
+      // A reload can interrupt a background transfer. Reuse its reservation and
+      // token; PDF parts and text pages are idempotent upserts on retry.
+      if (existing?.status === "uploading" && existing.expiresAt > Date.now()) {
+        if (existing.size !== input.size || existing.pageCount !== input.pageCount) throw new HttpError(409, "This upload has different file details. Please retry with the original PDF.");
+        await slots.updateOne({ _id: existing._id, status: "uploading", token: existing.token }, { $set: { expiresAt: Date.now() + 30 * 60 * 1000 } });
+        return json({ token: existing.token, partBytes: PART_BYTES, book: metadata(existing), resumed: true }, 201);
+      }
       for (const unfinished of await slots.find({ status: "deleting" }).toArray()) await purge(db, unfinished);
       const stale = await slots.find({ status: "uploading", expiresAt: { $lt: Date.now() } }).toArray();
       for (const old of stale) {
@@ -45,7 +52,14 @@ export async function handleBooks(request, env = process.env, getDatabase = data
       const token = randomUUID();
       const expiresAt = Date.now() + 30 * 60 * 1000;
       const reserved = await reserveStorage(db, input.id, input.size, expiresAt);
-      if (!reserved) throw new HttpError(409, "Not enough cloud storage. Your library has a 100 MB PDF limit, including uploads in progress. Delete some books to free up space, then try again.");
+      if (!reserved) {
+        const underway = await slots.findOne({ bookId: input.id, status: { $in: ["ready", "uploading"] } });
+        if (underway?.status === "ready") return json({ alreadyUploaded: true, book: metadata(underway) });
+        if (underway?.status === "uploading") return json({ token: underway.token, partBytes: PART_BYTES, book: metadata(underway), resumed: true }, 201);
+        const usage = await quota.findOne({ _id: "pdf-storage" });
+        if (usage.allocations.some(item => item.bookId === input.id)) throw new HttpError(409, "This upload is already starting. Please retry shortly; your local book is safe.");
+        throw new HttpError(409, "Not enough cloud storage. Your library has a 100 MB PDF limit, including uploads in progress. Delete some books to free up space, then try again.");
+      }
       const book = { _id: randomUUID(), status: "uploading", bookId: input.id, title: input.title.trim(), filename: input.filename, size: input.size, pageCount: input.pageCount, outline: Array.isArray(input.outline) ? input.outline.filter(item => typeof item?.title === "string" && item.title.length <= 500 && Number.isInteger(item.page) && item.page >= 1 && item.page <= input.pageCount).slice(0, 250) : [], addedAt: new Date().toISOString(), token, expiresAt };
       await slots.insertOne(book);
       return json({ token, partBytes: PART_BYTES, book: metadata(book) }, 201);

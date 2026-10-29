@@ -41,8 +41,8 @@ export async function uploadCloudBook(novel: Novel, pages: ReadingPage[], signal
     await result(await fetch(base, { method: "POST", headers, signal }));
     return true;
   } catch (error) {
-    // Failed uploads never occupy a permanent book slot.
-    await fetch(base, { method: "DELETE", headers, signal: AbortSignal.timeout(10000) }).catch(() => {});
+    // Retain the reservation and completed parts for a reload/network retry.
+    // The server expires abandoned uploads; only explicit deletion removes books.
     throw error;
   }
 }

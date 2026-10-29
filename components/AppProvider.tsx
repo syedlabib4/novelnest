@@ -64,7 +64,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setBooks([...updated.map(book => ({ ...book, cloud: remote.some(item => item.id === book.id) })), ...remote.filter(book => !localIds.has(book.id))]);
         if (!window.location.pathname.startsWith("/reader")) setNovel(await getNovel().catch(() => undefined) ?? null);
         setCloudError("");
-      } catch (error) { if (error instanceof CloudRequestError && error.status === 409) setUploadError(error.message); setCloudError(error instanceof Error ? error.message : "Couldn’t load cloud books. Check your connection and retry."); }
+      } catch (error) { if (error instanceof CloudRequestError && error.status === 409 && error.message.startsWith("Not enough cloud storage.")) setUploadError(error.message); setCloudError(error instanceof Error ? error.message : "Couldn’t load cloud books. Check your connection and retry."); }
       finally { setCloudLoading(false); refreshing.current = null; }
     })();
     return refreshing.current;

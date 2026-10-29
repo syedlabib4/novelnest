@@ -681,3 +681,13 @@ html:has(.reader-layout) { scroll-padding-top:0; }
   .reader-footer .page-turn>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .reader-footer .page-turn { min-height:36px; }
 }
+
+/* Let the PDF meet the viewport edges at every screen size. */
+.reader-layout { --reader-width:100%; }
+.reader-layout>.reading-paper { width:100%; max-width:none; margin-inline:0; padding-inline:0; border-inline:0; box-shadow:none; }
+.reader-layout .pdf-page-stage { outline:0; border-radius:0; box-shadow:none; }
+html:fullscreen:has(.reader-layout),html:fullscreen:has(.reader-layout) body,
+html:fullscreen .reader-layout .pdf-page-scroll { scrollbar-width:none; }
+html:fullscreen:has(.reader-layout)::-webkit-scrollbar,
+html:fullscreen:has(.reader-layout) body::-webkit-scrollbar,
+html:fullscreen .reader-layout .pdf-page-scroll::-webkit-scrollbar { display:none; width:0; height:0; }
